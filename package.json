@@ -1,0 +1,10 @@
+{
+  "name": "zakera",
+  "version": "0.1.0",
+  "description": "Approved lessons for every coding agent on your Mac, found by meaning in Arabic and English, all local.",
+  "license": "MIT",
+  "private": true,
+  "bin": { "zakera": "bin/zakera.cjs" },
+  "engines": { "node": ">=22.5" },
+  "scripts": { "test": "node --test test/*.test.cjs" }
+}

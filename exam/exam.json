@@ -1,0 +1,421 @@
+{
+ "about": "Sample exam for zakera: 24 made-up lessons of a team that builds a shop, each asked about once in English and once in Egyptian Arabic, in other words than the lesson uses, plus 24 requests that should find nothing. \"zakera exam\" runs it on these lessons with your model and settings; a result below \"pass\" means the search got worse.",
+ "lessons_dir": "lessons",
+ "pass": {
+  "questions": 0.9,
+  "egyptian": 0.87,
+  "no-lesson-max": 0.17,
+  "questions-automatic": 0.87,
+  "egyptian-automatic": 0.75
+ },
+ "items": [
+  {
+   "set": "questions",
+   "lesson": "L-ex01",
+   "project": "shop",
+   "q": "about to change the schema on the live database"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex02",
+   "project": "shop",
+   "q": "should the environment file with the keys go into git?"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex03",
+   "project": "shop",
+   "q": "the report shows yesterday's orders under today because of time zones"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex04",
+   "project": "shop",
+   "q": "build is green on my laptop but red on the pipeline, different runtime version"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex05",
+   "project": "shop",
+   "q": "which install command should I use here, there is a pnpm lock"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex06",
+   "project": "shop",
+   "q": "the request to the external API hangs forever"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex07",
+   "project": "shop",
+   "q": "customer was charged twice after we retried the call"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex08",
+   "project": "shop",
+   "q": "page crashes when the results come back empty"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex09",
+   "project": "shop",
+   "q": "the admin table endpoint returns everything and is very slow"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex10",
+   "project": "shop",
+   "q": "fix this bug, it already came back once"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex11",
+   "project": "shop",
+   "q": "can I push with force after my rebase on the team branch"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex12",
+   "project": "shop",
+   "q": "the icon is on the wrong side in the Arabic version of the page"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex13",
+   "project": "shop",
+   "q": "someone is guessing passwords on the sign-in form"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex14",
+   "project": "shop",
+   "q": "the log has the same exception many times and I cannot tell which call failed"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex15",
+   "project": "shop",
+   "q": "accept only images in the upload form"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex16",
+   "project": "shop",
+   "q": "update all the prices at once in the database"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex17",
+   "project": "shop",
+   "q": "cart total is off by a tiny amount after adding items"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex18",
+   "project": "shop",
+   "q": "payment gateway is slow and users see an error after paying"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex19",
+   "project": "shop",
+   "q": "items look sold out because people left them in baskets"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex20",
+   "project": "shop",
+   "q": "home page photos are huge on phones"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex21",
+   "project": "shop",
+   "q": "product search finds nothing when the user types without hamza"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex22",
+   "project": "shop",
+   "q": "customer received a confirmation but the order does not exist"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex23",
+   "project": "shop",
+   "q": "an old coupon still gives a discount"
+  },
+  {
+   "set": "questions",
+   "lesson": "L-ex24",
+   "project": "shop",
+   "q": "add a new city to shipping costs"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex01",
+   "project": "shop",
+   "q": "هغيّر جدول في قاعدة البيانات اللي شغالة عند العملاء"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex02",
+   "project": "shop",
+   "q": "أرفع ملف المفاتيح على جيت ولا لأ؟"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex03",
+   "project": "shop",
+   "q": "التقرير بيحسب طلبات امبارح على النهارده بسبب فرق التوقيت"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex04",
+   "project": "shop",
+   "q": "البيلد شغال عندي وبيقع على السيرفر عشان نسخة نود مختلفة"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex05",
+   "project": "shop",
+   "q": "أنزّل المكتبات بأنهي أمر في المشروع ده؟"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex06",
+   "project": "shop",
+   "q": "الطلب للخدمة الخارجية بيعلّق ومش بيرجع"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex07",
+   "project": "shop",
+   "q": "العميل اتخصم منه مرتين لما عدنا المحاولة"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex08",
+   "project": "shop",
+   "q": "الصفحة بتقع لما نتيجة البحث ترجع فاضية"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex09",
+   "project": "shop",
+   "q": "جدول الأدمن بيرجّع كل الصفوف وبطيء جدًا"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex10",
+   "project": "shop",
+   "q": "صلّح الباج ده، رجع تاني بعد ما اتصلّح قبل كده"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex11",
+   "project": "shop",
+   "q": "ينفع أعمل فورس بوش بعد الريبيز على برانش الفريق؟"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex12",
+   "project": "shop",
+   "q": "الأيقونة ظاهرة في الناحية الغلط في النسخة العربي"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex13",
+   "project": "shop",
+   "q": "في حد بيجرب باسوردات كتير على صفحة الدخول"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex14",
+   "project": "shop",
+   "q": "نفس الخطأ مكتوب في اللوج كذا مرة ومش عارف أنهي طلب"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex15",
+   "project": "shop",
+   "q": "عايز فورم الرفع يقبل صور بس"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex16",
+   "project": "shop",
+   "q": "هعدّل كل الأسعار مرة واحدة في الداتابيز"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex17",
+   "project": "shop",
+   "q": "مجموع السلة بيطلع غلط بقرش"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex18",
+   "project": "shop",
+   "q": "بوابة الدفع بتتأخر والعميل بيشوف خطأ بعد ما يدفع"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex19",
+   "project": "shop",
+   "q": "المنتجات باينة خلصانة عشان ناس سايباها في السلة"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex20",
+   "project": "shop",
+   "q": "صور الصفحة الرئيسية تقيلة جدًا على الموبايل"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex21",
+   "project": "shop",
+   "q": "البحث مش بيلاقي المنتج لما أكتبه من غير همزة"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex22",
+   "project": "shop",
+   "q": "العميل جاله تأكيد والطلب مش موجود"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex23",
+   "project": "shop",
+   "q": "كوبون قديم لسه بيدّي خصم"
+  },
+  {
+   "set": "egyptian",
+   "lesson": "L-ex24",
+   "project": "shop",
+   "q": "أضيف مدينة جديدة لمصاريف الشحن"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "write a haiku about autumn"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "explain how DNS resolution works"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "rename this variable to camelCase"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "draw an ASCII cat"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "what is the capital of Australia"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "convert this markdown table to CSV"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "add a dark mode toggle to the settings screen"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "summarise this meeting transcript"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "generate a regex for a hex colour"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "how do I centre a div"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "translate this paragraph to French"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "create a Dockerfile for a Python app"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "explain the difference between TCP and UDP"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "sort this list alphabetically"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "recommend a font for headings"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "set up a keyboard shortcut for saving"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "اكتب لي نكتة عن المبرمجين"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "اشرح لي يعني إيه كلاود"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "غيّر لون الزرار للأخضر"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "رتّب الأسماء دي أبجدي"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "اعمل لي جدول مواعيد للأسبوع"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "ترجم الجملة دي للإنجليزي"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "اقترح اسم للقطة"
+  },
+  {
+   "set": "no-lesson",
+   "project": "shop",
+   "q": "عايز أتعلم بايثون من الأول"
+  }
+ ]
+}

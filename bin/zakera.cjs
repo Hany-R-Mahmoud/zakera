@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+// zakera: approved lessons for every coding agent on this machine, found by meaning, all local.
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+
+const USAGE = `zakera <command>
+
+  hook <event> --runtime=<agent>   what an agent's hook calls (see docs/agents.md)
+  search "<query>" [--project p]   search the lessons by meaning
+  lesson add|propose|list|approve|reject|expire|status
+  status                           engine, index and lesson counts (exit 1 when degraded)
+  doctor                           check the installation step by step
+  connect <agent>                  print the hook lines for one agent, with this machine's paths
+  rebuild                          drop the vector index and embed every lesson again
+  exam [exam.json]                 judge the search with a fixed set of questions
+  version
+`;
+
+// Each check prints one line; the exit code says whether all passed.
+function doctor() {
+  const config = require('../lib/config.cjs');
+  const semantic = require('../lib/semantic.cjs');
+  let failed = 0;
+  const check = (ok, good, bad) => { if (!ok) failed += 1; process.stdout.write(`${ok ? 'ok  ' : 'FAIL'}  ${ok ? good : bad}\n`); };
+  const [major, minor] = process.versions.node.split('.').map(Number);
+  check(major > 22 || (major === 22 && minor >= 5), `Node ${process.versions.node}`, `Node ${process.versions.node}: 22.5 or newer is needed (node:sqlite)`);
+  let cfg = null;
+  try { cfg = config.settings(); check(true, `settings ${config.short(config.configFile())}`); } catch (error) { check(false, '', String(error.message)); }
+  check(fs.existsSync(config.lessonsRoot()), `lessons folder ${config.short(config.lessonsRoot())}`, `lessons folder missing: ${config.short(config.lessonsRoot())}`);
+  if (cfg && cfg.semantic.enabled === false) { process.stdout.write('ok    search by meaning is switched off; word search answers\n'); return failed ? 1 : 0; }
+  const model = path.join(config.engineDir(), 'models', `${cfg?.semantic.model}.gguf`);
+  check(fs.existsSync(model), `model file ${config.short(model)}`, `model file missing: ${config.short(model)} (run install.sh again)`);
+  check(fs.existsSync(config.socketFile()), `engine socket ${config.short(config.socketFile())}`, `engine socket missing: the engine is not running (launchctl print gui/$(id -u)/com.zakera.engine, or start it: sh ${config.short(path.join(config.engineDir(), 'start.sh'))})`);
+  const state = semantic.status();
+  check(state.status === 'healthy', `engine answers in ${state.counts.engine_ms} ms; ${state.counts.indexed} of ${state.counts.lessons} approved lessons indexed`, `search by meaning: ${state.status} (${state.reason_codes.join(', ')}); word search answers meanwhile`);
+  return failed ? 1 : 0;
+}
+
+// The section of docs/agents.md for one agent, with the real path of the command filled in.
+function connect(agent) {
+  const guide = fs.readFileSync(path.join(__dirname, '../docs/agents.md'), 'utf8');
+  const names = [...guide.matchAll(/^## (\S+)/gm)].map((match) => match[1]);
+  if (!names.includes(agent)) { process.stderr.write(`usage: zakera connect ${names.join('|')}\n`); return 64; }
+  const section = guide.split(/^(?=## )/m).find((part) => part.startsWith(`## ${agent}`));
+  // The launcher the installer wrote carries the full path of node; from a clone there is only this file.
+  const launcher = path.join(require('../lib/config.cjs').home(), 'bin/zakera');
+  process.stdout.write(section.replaceAll('/path/to/zakera', fs.existsSync(launcher) ? launcher : `${process.execPath} ${__filename}`));
+  return 0;
+}
+
+function status() {
+  const semantic = require('../lib/semantic.cjs');
+  const lessons = require('../lib/lesson-cli.cjs');
+  let result;
+  try { result = { ...semantic.status(), lessons: lessons.status() }; } catch (error) { result = { operation: 'status', status: 'degraded', reason_codes: [String(error?.message || error).slice(0, 120)] }; }
+  process.stdout.write(`${JSON.stringify(result)}\n`);
+  return result.status === 'degraded' ? 1 : 0;
+}
+
+function main(argv) {
+  const [command, ...rest] = argv;
+  switch (command) {
+    case 'hook': return require('../lib/agents.cjs').main(rest);
+    case 'search': return require('../lib/search.cjs').main(rest);
+    case 'lesson': return require('../lib/lesson-cli.cjs').main(rest);
+    case 'exam': return require('../lib/exam.cjs').main(rest);
+    case 'status': return status();
+    case 'doctor': return doctor();
+    case 'connect': return connect(rest[0]);
+    case 'rebuild': { const result = require('../lib/semantic.cjs').rebuild(); process.stdout.write(`${JSON.stringify(result)}\n`); return result.status === 'degraded' ? 1 : 0; }
+    case 'version': process.stdout.write(`${require('../package.json').version}\n`); return 0;
+    default: process.stdout.write(USAGE); return command && command !== 'help' && command !== '--help' ? 64 : 0;
+  }
+}
+
+// node:sqlite needs Node 22.5; an older Node would fail later with a confusing message.
+if (Number(process.versions.node.split('.')[0]) < 22) { process.stderr.write(`zakera needs Node 22.5 or newer (this is ${process.versions.node})\n`); process.exitCode = 69; }
+else {
+  try { process.exitCode = main(process.argv.slice(2)); } catch (error) {
+    process.stderr.write(`zakera: ${String(error?.message || error).slice(0, 300)}\n`);
+    // A hook must never fail the agent's turn.
+    process.exitCode = process.argv[2] === 'hook' ? 0 : 2;
+  }
+}
