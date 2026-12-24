@@ -92,6 +92,13 @@ test('only new and changed lessons are embedded again, and removed ones leave th
   assert.equal(statSync(f.index).mode & 0o777, 0o600);
 }));
 
+test('the first search by a person sees every lesson, however many are new; a hook takes them in batches', () => withEngine((f, server) => {
+  for (let n = 0; n < 40; n += 1) f.lesson(`undo-${String(n).padStart(2, '0')}`, `Undo number ${n} the careful way.`);
+  f.hook('user-prompt-submit', 'claude', { session_id: 'b1', prompt: 'undo it' });
+  f.find('undo it');
+  assert.deepEqual(server.embedded().slice(-2), [17, 25]); // each count includes the question itself
+}));
+
 test('a damaged index is dropped and filled again, whether the damage is in its first bytes or in a later page', () => withEngine((f) => {
   for (let n = 0; n < 40; n += 1) f.lesson(`undo-${String(n).padStart(2, '0')}`, `Undo number ${n} the careful way.`);
   for (let n = 0; n < 3; n += 1) f.find('undo it');
@@ -256,6 +263,34 @@ test('a lesson added outside any project is refused with a way forward, not file
     assert.match(result.stderr, /--project <name> or --global/);
     assert.equal(existsSync(f.lessons), false);
     assert.equal(f.run(['lesson', 'add', 'Keep notes short', '--global'], '', f.home).status, 0);
+  } finally { rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('a project with no lessons tells the agent how to propose one, and the line can be switched off', () => {
+  const f = fixture();
+  try {
+    assert.match(f.run(['hook', 'session-start', '--runtime=text'], JSON.stringify({ cwd: f.repo })).stdout, /project: shop .*No approved lessons yet\.\n.*zakera lesson add/);
+    assert.equal(f.run(['hook', 'session-start', '--runtime=text'], JSON.stringify({ cwd: f.home })).stdout, ''); // not a project
+  } finally { rmSync(f.home, { recursive: true, force: true }); }
+  const quiet = fixture({ session: { invite: false } });
+  try { assert.equal(quiet.run(['hook', 'session-start', '--runtime=text'], JSON.stringify({ cwd: quiet.repo })).stdout, ''); } finally { rmSync(quiet.home, { recursive: true, force: true }); }
+});
+
+test('the demo shows a real lesson for every question and never touches the lessons of the user', () => withEngine((f) => {
+  f.lesson('mine', 'A lesson of the user.');
+  const result = f.run(['demo']);
+  assert.equal(result.stdout.match(/ {2}lesson {2}\S/g).length, 3, result.stdout);
+  assert.doesNotMatch(result.stdout, /undefined|none|A lesson of the user/);
+  assert.match(result.stdout, /Found by meaning/);
+  assert.equal(existsSync(f.index), false);
+}));
+
+test('reviewing lessons needs a terminal, and says so when nothing waits', () => {
+  const f = fixture();
+  try {
+    assert.match(f.run(['lesson', 'review']).stdout, /No lesson waits/);
+    f.lesson('idea', 'Keep notes short.', { status: 'proposed' });
+    assert.equal(f.run(['lesson', 'review']).status, 77);
   } finally { rmSync(f.home, { recursive: true, force: true }); }
 });
 

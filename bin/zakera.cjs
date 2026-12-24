@@ -6,14 +6,20 @@ const path = require('node:path');
 
 const USAGE = `zakera <command>
 
-  hook <event> --runtime=<agent>   what an agent's hook calls (see docs/agents.md)
-  search "<query>" [--project p]   search the lessons by meaning
-  lesson add|propose|list|approve|reject|expire|status
-  status                           engine, index and lesson counts (exit 1 when degraded)
+  demo                             three searches in sample lessons, to see it work
+  connect [agent ...]              add zakera to the agents found on this machine (asks first)
+  disconnect [agent ...]           take it out again
+
+  lesson add "<rule>"              propose a lesson for the project you are in (--global for all)
+  lesson review                    approve or reject the lessons that wait for you
+  lesson list|approve|reject|propose|expire|status
+  search "<query>" [--project p]   search the approved lessons by meaning
+
   doctor                           check the installation step by step
-  connect <agent>                  print the hook lines for one agent, with this machine's paths
+  status                           engine, index and lesson counts (exit 1 when degraded)
   rebuild                          drop the vector index and embed every lesson again
   exam [exam.json]                 judge the search with a fixed set of questions
+  hook <event> --runtime=<agent>   what an agent's hook calls (see docs/agents.md)
   version
 `;
 
@@ -28,6 +34,10 @@ function doctor() {
   let cfg = null;
   try { cfg = config.settings(); check(true, `settings ${config.short(config.configFile())}`); } catch (error) { check(false, '', String(error.message)); }
   check(fs.existsSync(config.lessonsRoot()), `lessons folder ${config.short(config.lessonsRoot())}`, `lessons folder missing: ${config.short(config.lessonsRoot())}`);
+  const agents = require('../lib/connect.cjs').states();
+  const titles = (connected) => agents.filter((agent) => agent.connected === connected).map((agent) => agent.title).join(', ');
+  // Not a failure: some people want zakera in one agent only.
+  process.stdout.write(`${titles(true) ? 'ok  ' : 'note'}  agents connected: ${titles(true) || 'none (zakera connect)'}${titles(false) ? `; not connected: ${titles(false)}` : ''}\n`);
   if (cfg && cfg.semantic.enabled === false) { process.stdout.write('ok    search by meaning is switched off; word search answers\n'); return failed ? 1 : 0; }
   const model = path.join(config.engineDir(), 'models', `${cfg?.semantic.model}.gguf`);
   check(fs.existsSync(model), `model file ${config.short(model)}`, `model file missing: ${config.short(model)} (run install.sh again)`);
@@ -35,18 +45,6 @@ function doctor() {
   const state = semantic.status();
   check(state.status === 'healthy', `engine answers in ${state.counts.engine_ms} ms; ${state.counts.indexed} of ${state.counts.lessons} approved lessons indexed`, `search by meaning: ${state.status} (${state.reason_codes.join(', ')}); word search answers meanwhile`);
   return failed ? 1 : 0;
-}
-
-// The section of docs/agents.md for one agent, with the real path of the command filled in.
-function connect(agent) {
-  const guide = fs.readFileSync(path.join(__dirname, '../docs/agents.md'), 'utf8');
-  const names = [...guide.matchAll(/^## (\S+)/gm)].map((match) => match[1]);
-  if (!names.includes(agent)) { process.stderr.write(`usage: zakera connect ${names.join('|')}\n`); return 64; }
-  const section = guide.split(/^(?=## )/m).find((part) => part.startsWith(`## ${agent}`));
-  // The launcher the installer wrote carries the full path of node; from a clone there is only this file.
-  const launcher = path.join(require('../lib/config.cjs').home(), 'bin/zakera');
-  process.stdout.write(section.replaceAll('/path/to/zakera', fs.existsSync(launcher) ? launcher : `${process.execPath} ${__filename}`));
-  return 0;
 }
 
 function status() {
@@ -67,7 +65,9 @@ function main(argv) {
     case 'exam': return require('../lib/exam.cjs').main(rest);
     case 'status': return status();
     case 'doctor': return doctor();
-    case 'connect': return connect(rest[0]);
+    case 'connect': return require('../lib/connect.cjs').main('add', rest);
+    case 'disconnect': return require('../lib/connect.cjs').main('remove', rest);
+    case 'demo': return require('../lib/exam.cjs').demo();
     case 'rebuild': { const result = require('../lib/semantic.cjs').rebuild(); process.stdout.write(`${JSON.stringify(result)}\n`); return result.status === 'degraded' ? 1 : 0; }
     case 'version': process.stdout.write(`${require('../package.json').version}\n`); return 0;
     default: process.stdout.write(USAGE); return command && command !== 'help' && command !== '--help' ? 64 : 0;

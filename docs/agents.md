@@ -1,5 +1,20 @@
 # Connecting your agents
 
+The installer connects the agents it finds. To do it later, or for one agent only:
+
+```bash
+zakera connect                 # every agent found; shows the changes and asks first
+zakera connect claude codex    # only these
+zakera connect --dry-run       # show the changes, write nothing
+zakera disconnect              # take zakera out again, other hooks stay
+```
+
+Before a settings file is changed, a copy goes to `~/.zakera/backups`. A file zakera cannot read with certainty
+(comments in JSON, an unusual shape) is left alone, and you get the lines to add by hand. The rest of this page
+is those lines, for doing it yourself or checking what was added.
+
+## How it works
+
 Every agent calls the same command and gets the same memory, in the shape that agent reads:
 
 ```text
@@ -7,8 +22,8 @@ Every agent calls the same command and gets the same memory, in the shape that a
 ```
 
 `/path/to/zakera` is the launcher the installer wrote, usually `~/.zakera/bin/zakera`. Use the full path: apps
-started from the Dock do not have your shell's `PATH`. `zakera connect <agent>` prints the section below for
-one agent with your real path filled in.
+started from the Dock do not have your shell's `PATH`. `zakera connect <agent> --print` prints the
+section below for one agent with your real path filled in.
 
 | Event | What it returns | When the agent should call it |
 | --- | --- | --- |
@@ -52,14 +67,7 @@ Claude Code. Add to `~/.claude/settings.json` (merge with the `hooks` you alread
 
 ## codex
 
-Codex CLI and app. Turn hooks on in `~/.codex/config.toml`:
-
-```toml
-[features]
-hooks = true
-```
-
-Then add to `~/.codex/hooks.json` (merge with what is there). Codex asks you to trust a new hook the first time.
+Codex CLI and app. Add to `~/.codex/hooks.json` (merge with what is there):
 
 ```json
 {
@@ -68,11 +76,14 @@ Then add to `~/.codex/hooks.json` (merge with what is there). Codex asks you to 
       { "matcher": "startup|clear|compact", "hooks": [{ "type": "command", "command": "/path/to/zakera hook session-start --runtime=codex", "timeout": 10 }] }
     ],
     "UserPromptSubmit": [
-      { "matcher": ".*", "hooks": [{ "type": "command", "command": "/path/to/zakera hook user-prompt-submit --runtime=codex", "timeout": 5 }] }
+      { "hooks": [{ "type": "command", "command": "/path/to/zakera hook user-prompt-submit --runtime=codex", "timeout": 5 }] }
     ]
   }
 }
 ```
+
+Then type `/hooks` in Codex and trust the two zakera hooks. Codex skips a new or changed hook until you do. Hooks
+are on by default; if you turned them off, set `hooks = true` under `[features]` in `~/.codex/config.toml`.
 
 ## cursor
 
@@ -164,16 +175,16 @@ Limit: session start only, so no first-message lookup.
 
 ## opencode
 
-OpenCode. Copy `integrations/opencode.ts` from this repository to `~/.config/opencode/plugins/zakera.ts`.
+OpenCode. Copy `~/.zakera/app/integrations/opencode.ts` to `~/.config/opencode/plugins/zakera.ts`.
 It asks zakera once per session, on the first message, and adds the answer to the system prompt.
 
 ## kilo
 
-Kilo Code CLI. Copy `integrations/kilo.ts` to `~/.config/kilo/plugin/zakera.ts`.
+Kilo Code CLI. Copy `~/.zakera/app/integrations/kilo.ts` to `~/.config/kilo/plugin/zakera.ts`.
 
 ## amp
 
-Amp. Copy `integrations/amp.ts` to `~/.config/amp/plugins/zakera.ts`.
+Amp. Copy `~/.zakera/app/integrations/amp.ts` to `~/.config/amp/plugins/zakera.ts`.
 
 ## grok
 

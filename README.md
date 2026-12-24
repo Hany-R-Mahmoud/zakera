@@ -1,250 +1,211 @@
-# zakera
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg">
+  <img alt="zakera: approved lessons for every coding agent, found by meaning, all on your Mac" src="docs/images/hero-light.svg">
+</picture>
 
-**Zakera** (ذاكرة, "memory") gives every coding agent on your Mac the same short list of lessons you approved,
-and finds the right one by meaning, in Arabic and in English. Everything runs on your machine.
-
-You write a lesson once, for example *"Prices are stored as whole piastres, never as floating-point pounds"*.
-From then on Claude Code, Codex, Cursor and the others see it when they start work in that project, and get it
-again when a request is about that subject, even if the request says "مجموع السلة بيطلع غلط بقرش" and shares
-no word with the lesson.
-
-- **Lessons are Markdown files.** You can read, edit, move and version them. Nothing is hidden in a database.
-- **Nothing reaches an agent until you approve it.** Agents may propose lessons; only a person at a terminal
-  approves them.
-- **Search by meaning, local.** A small embedding model (EmbeddingGemma 300M, 313 MB) runs through
-  `llama-server` on a private Unix socket. No network port, no cloud, no API key.
-- **Word search is always there.** If the model is asleep, slow, switched off or missing, the same commands
-  answer by word search. An agent's turn is never blocked or failed by zakera.
-- **One command for every agent.** `zakera hook <event> --runtime=<agent>` prints the memory in the shape
-  that agent reads.
-
-> Status: first public version. macOS only. Used daily with Claude Code and Codex; see
-> [what was tested](#what-was-tested) for the other agents.
-
-## How it works
-
-```text
- you ──approve──▶  ~/.zakera/lessons/<project>/*.md      (the source of truth)
-                          │
-                          ▼
-                   zakera (Node, no dependencies)
-                     ├─ session start: the project's lessons, then the global ones
-                     ├─ first message: lessons that match it by meaning
-                     └─ failed tool call: the lesson with that exact error line
-                          │                         ▲
-                          ▼                         │ vectors
-        agent hooks (Claude Code, Codex, …)   llama-server + EmbeddingGemma
-                                              on ~/.zakera/engine/run/engine.sock
-```
-
-The vector index is a cache (`~/.zakera/state/index.sqlite`). It is filled as lessons change and rebuilt on
-its own if it is damaged or the model changes. Deleting it loses nothing.
-
-## Requirements
-
-- macOS (the engine is a launchd service; Linux and Windows are not supported yet)
-- Node.js 22.5 or newer (zakera uses the built-in `node:sqlite`; there is nothing to `npm install`)
-- `llama-server` from [llama.cpp](https://github.com/ggml-org/llama.cpp): `brew install llama.cpp`
-- about 350 MB of disk and about 400 MB of memory while the model is awake (it sleeps after 15 idle minutes)
-
-## Install
-
-1. Clone this repository and enter its folder.
-2. Run the installer:
-
-   ```bash
-   ./install.sh
-   ```
-
-   It asks before it installs `llama.cpp` and before it downloads the model. The model is Google's
-   EmbeddingGemma under the [Gemma Terms of Use](https://ai.google.dev/gemma/terms); the installer downloads
-   it from Hugging Face (`ggml-org/embeddinggemma-300m-qat-q8_0-GGUF`) and checks its SHA-256.
-3. Put the command on your `PATH` (add the line to `~/.zshrc`):
-
-   ```bash
-   export PATH="$HOME/.zakera/bin:$PATH"
-   ```
-
-4. Check it:
-
-   ```bash
-   zakera doctor
-   ```
-
-Installer options: `--model <file.gguf>` uses a model file you already have, `--accept-gemma-terms` downloads
-without asking, `--no-service` skips launchd, `--no-engine` installs word search only.
-Run `./install.sh` again to update; your lessons and settings are kept.
-
-## Your first lesson
+Your coding agent makes a mistake, you correct it, and next week another agent makes it again. **Zakera**
+(ذاكرة, "memory") keeps the lesson. You approve it once, and Claude Code, Codex, Cursor and nine other agents get
+it when it matters, even when the question is in Arabic and the lesson is in English.
 
 ```bash
-cd ~/code/shop
-zakera lesson add "Prices are stored as whole piastres, never as floating-point pounds" \
-  --what "A cart total was off by one piastre after three items were added." --kind decision
-zakera lesson approve L-xxxxxxxx      # the id printed by the line above; asks you to type yes
-zakera search "مجموع السلة بيطلع غلط بقرش"
+curl -fsSL https://raw.githubusercontent.com/Hany-R-Mahmoud/zakera/main/install.sh | sh
 ```
 
-- The project is the name of the git repository you are in. `--global` makes a lesson for every project.
-- `--error "<exact error line>"` records an error signature: when a tool call fails with that line, the
-  lesson is shown right away.
-- `zakera lesson list` shows what waits for approval; `zakera lesson reject <id>` turns one down, and the same
-  rule is not proposed again.
-- Lessons expire after 180 days unless they are seen again (`zakera lesson expire` marks them).
-- Secrets and email addresses are replaced with `[REDACTED]` before a lesson is written.
+One command and one question. macOS only for now. [What it does to your Mac](#install) ·
+[Undo it](#uninstall)
 
-A lesson is a plain file such as `~/.zakera/lessons/shop/2026-12-23-prices-are-stored-as-whole-piastres-1a2b.md`:
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/install-dark.svg">
+  <img alt="Terminal: one install command, one question, the agents are connected, and the demo finds English lessons from Arabic questions" src="docs/images/install-light.svg">
+</picture>
+
+## Found by meaning
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/meaning-dark.svg">
+  <img alt="A question in Egyptian Arabic finds a lesson written in English. Matching words finds the right lesson for 20 of 24 English questions and 0 of 24 Egyptian Arabic ones; search by meaning finds 24 of 24 in both." src="docs/images/meaning-light.svg">
+</picture>
+
+A small embedding model on your Mac compares what you ask with what the lessons say. When the model is asleep,
+slow or switched off, the same commands answer by matching words. An agent waits about three seconds at most.
+
+## When an agent gets a lesson
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/moments-dark.svg">
+  <img alt="When a session starts: the lessons of this project, then the ones for all projects. With your first message: the lessons that match it by meaning. When a tool call fails: the lesson that recorded that exact error line." src="docs/images/moments-light.svg">
+</picture>
+
+It costs little: about 1,500 tokens at the start of a session at most, and about 400 for the first message.
+Cursor and Command Code get the first moment only, and the third is for Claude Code
+([details per agent](docs/agents.md)).
+
+## Nothing counts until you say yes
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/lesson-dark.svg">
+  <img alt="A lesson is proposed by you or an agent. If you say yes it is approved and used in every agent for 180 days, and 180 days more each time it is learned again. If you say no it is rejected and not proposed again." src="docs/images/lesson-light.svg">
+</picture>
+
+Agents may propose lessons. They cannot approve them: approval asks for a typed answer in a terminal.
+
+```bash
+zakera lesson add "Prices are stored as whole piastres, never as floating-point pounds" \
+  --what "A cart total was off by one piastre."     # you, or an agent, inside the project's folder
+zakera lesson review                                # you: yes, no, or later
+```
+
+Each lesson is a Markdown file you can read, edit, move and keep in git:
 
 ```markdown
 ---
 type: lesson
-id: L-1a2b3c4d
 project: shop
-kind: decision
+kind: mistake
 status: approved
-confidence: 0.8
-created: 2026-12-23
-updated: 2026-12-23
-expires: 2027-06-21
-approved_at: 2026-12-23
-seen_count: 1
-source: manual
+expires: 2027-06-22
 ---
 
 # Prices are stored as whole piastres, never as floating-point pounds
 
 ## What happened
-A cart total was off by one piastre after three items were added.
+A cart total was off by one piastre.
 ```
 
-## Connect your agents
+- A lesson belongs to the git repository you are in. `--global` makes it count everywhere.
+- `--error "<exact error line>"` brings the lesson back when a tool call fails with that line.
+- Secrets and email addresses are replaced with `[REDACTED]` before anything is written.
 
-```bash
-zakera connect claude
-```
+## How it works
 
-prints the lines to add to that agent's settings, with your paths filled in. Supported names: `claude`,
-`codex`, `cursor`, `antigravity`, `kimi`, `qwen`, `hermes`, `commandcode`, `opencode`, `kilo`, `amp`, `grok`,
-and `other` for any agent that can run a command. The full guide is [docs/agents.md](docs/agents.md).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-works-dark.svg">
+  <img alt="You approve lessons. Lessons are Markdown files. zakera reads them and answers the hooks of your agents. Behind it are a vector index, a local engine and word search. Agents can propose lessons, which come back to you." src="docs/images/how-it-works-light.svg">
+</picture>
 
-zakera never edits an agent's settings for you: those files are yours, and several agents ask you to trust a
-new hook.
+| Part | What it is | Where |
+| --- | --- | --- |
+| Lessons | Markdown files, the source of truth | `~/.zakera/lessons/<project>/` |
+| zakera | A Node program with no dependencies | `~/.zakera/app` |
+| Engine | `llama-server` with EmbeddingGemma 300M, on a private Unix socket | `~/.zakera/engine` |
+| Index | One SQLite file. A cache: it fills itself again after a delete, damage or a new model | `~/.zakera/state` |
+| Hooks | One line per event in each agent's own settings | [docs/agents.md](docs/agents.md) |
 
-### What was tested
+## Agents
 
-| Agent | State |
+| Agent | Session start | First message | Failed tool call | Tried in |
+| --- | :-: | :-: | :-: | --- |
+| Claude Code | ● | ● | ● | Daily work |
+| Codex | ● | ● | | Daily work |
+| Antigravity, Kimi Code, Qwen Code, Hermes, OpenCode, Kilo Code, Amp | ● | ● | | Automated tests |
+| Cursor, Command Code | ● | | | Automated tests |
+| Grok | on request | on request | | Automated tests |
+
+"Automated tests" means the output shape is tested and the setup comes from a working machine, but not every
+agent was tried in long real conversations. If one misbehaves, please open an issue with its version. For any
+other agent that can run a command: `zakera connect other`.
+
+## Install
+
+The command at the top shows its whole plan and asks once. Then it:
+
+1. puts the program in `~/.zakera` and the `zakera` command on your `PATH`;
+2. installs what is missing with [Homebrew](https://brew.sh): Node.js 22.5 or newer, and `llama.cpp`. It uses what
+   you already have first, including the `llama-server` inside Homebrew's Ollama;
+3. downloads the model, 313 MB, and checks its SHA-256. EmbeddingGemma is Google's, under the
+   [Gemma Terms of Use](https://ai.google.dev/gemma/terms), which you accept with your answer;
+4. starts the engine, now and at every login;
+5. connects the agents it finds. Each settings file is copied to `~/.zakera/backups` first, your other hooks stay, and
+   a file it cannot read with certainty is left alone.
+
+Two agents then want a word from you: in **Codex** type `/hooks` and trust the zakera hooks; **Hermes** asks the next
+time you run `hermes chat`.
+
+Prefer to read before you run? Clone the repository and run `./install.sh`; it is the same script. Run it again to
+update. Your lessons and settings are never overwritten.
+
+| Option | |
 | --- | --- |
-| Claude Code, Codex | Used daily in real sessions |
-| Cursor, Antigravity, Kimi, Qwen, Hermes, Command Code, OpenCode, Kilo, Amp, Grok | Output shape covered by tests; hook lines taken from a working setup; not all tried in long real conversations |
+| `--yes` | Do not ask. Also accepts the Gemma terms |
+| `--model <file.gguf>` | Use a model file you already have |
+| `--no-connect` | Leave the agents' settings alone |
+| `--no-service` | Do not start the engine at login |
+| `--no-engine` | Word search only: no model, no engine |
 
-If an agent misbehaves, please open an issue with its version and what it printed.
+With the one-line command, options go after `sh -s --`, for example `… | sh -s -- --no-engine`.
+
+You need about 350 MB of disk.
 
 ## Commands
 
-| Command | What it does |
+| Command | |
 | --- | --- |
-| `zakera search "<query>" [--project p] [--limit 4] [--json]` | Search approved lessons by meaning (word search when the engine is away) |
-| `zakera lesson add\|propose\|list\|approve\|reject\|expire\|status` | Manage lessons |
-| `zakera hook <event> --runtime=<agent>` | What the agent hooks call |
-| `zakera connect <agent>` | Print the hook lines for one agent |
-| `zakera status` | Engine, index and lesson counts as JSON; exit 1 when degraded |
+| `zakera demo` | Three searches in sample lessons, to see it work |
+| `zakera lesson add "<rule>"` | Propose a lesson |
+| `zakera lesson review` | Approve or reject what waits for you |
+| `zakera lesson list` | See the lessons (`--status all`) |
+| `zakera search "<query>"` | Search the approved lessons |
+| `zakera connect`, `zakera disconnect` | Add zakera to your agents, or take it out (`--dry-run` shows the changes) |
 | `zakera doctor` | Check the installation step by step |
-| `zakera rebuild` | Drop the vector index and embed every lesson again |
-| `zakera exam [exam.json]` | Judge the search with a fixed set of questions |
+| `zakera exam` | Judge the search with 72 fixed questions |
+
+`zakera help` lists the rest.
 
 ## Settings
 
-`~/.zakera/config.json`. A missing key means the default.
+`~/.zakera/config.json`. A missing key means the default, and a change counts from the next call.
 
 ```json
 {
-  "lessons_dir": "",
+  "lessons_dir": "~/notes/lessons",
   "project_aliases": { "shop-frontend": "shop" },
-  "session": { "total_chars": 6000, "lessons_chars": 4500, "lessons_max": 25 },
-  "lookup": { "first_prompt": true, "tool_failure": true, "max_hits": 3, "chars": 1500 },
-  "semantic": { "enabled": true, "min_score_auto": 0.45, "min_score_search": 0.4, "timeout_ms": 1500 }
+  "session": { "total_chars": 6000, "invite": true },
+  "lookup": { "first_prompt": true, "tool_failure": true, "max_hits": 3 },
+  "semantic": { "enabled": true, "min_score_auto": 0.45 }
 }
 ```
 
-- `lessons_dir`: keep the lessons somewhere else, for example inside a notes vault or a private git repository.
-- `project_aliases`: when a folder is not named like its project. Git worktrees are resolved to their main
-  repository on their own.
-- `session.*` and `lookup.*`: how much text an agent gets. The defaults cost about 1,500 tokens at session
-  start and at most about 400 for the first message.
-- `semantic.min_score_auto`: how sure the model must be before a lesson is injected without being asked for.
-  Raise it if agents get lessons that do not fit; lower it if they miss lessons. Run `zakera exam` after a change.
+- `lessons_dir`: keep the lessons elsewhere, for example in a notes vault or a private git repository.
+- `project_aliases`: for a folder that is not named like its project. Git worktrees are recognised without it.
+- `session.invite`: the line that tells an agent how to propose a lesson.
+- `semantic.min_score_auto`: how sure the model must be before a lesson is added unasked. Raise it if agents get
+  lessons that do not fit. Run `zakera exam` after a change.
+- `semantic.enabled`: set it to `false` to go back to word search. To stop the engine as well:
+  `launchctl bootout gui/$(id -u)/com.zakera.engine`
 
-Environment variables: `ZAKERA_HOME` (default `~/.zakera`), `ZAKERA_LESSONS`, `ZAKERA_ENGINE_SOCKET`,
-`ZAKERA_ENGINE_BIN` (another `llama-server`).
+## Privacy and limits
 
-### Switch back to word search
-
-Set this in `~/.zakera/config.json`; it takes effect on the next call, with nothing to restart:
-
-```json
-{ "semantic": { "enabled": false } }
-```
-
-To stop the engine as well:
-
-```bash
-launchctl bootout gui/$(id -u)/com.zakera.engine
-```
-
-## The exam
-
-`zakera exam` asks 72 fixed questions about 24 sample lessons (in `exam/`): each lesson once in English and
-once in Egyptian Arabic, in other words than the lesson uses, plus 24 requests that should find nothing. It
-uses your model and your cut-offs on the sample lessons, never your own lessons. Run it after you change the
-model, the prompts or a cut-off: a result under the pass marks means the search got worse.
-
-With EmbeddingGemma 300M (QAT Q8) the bundled exam gives: English 24 of 24, Egyptian Arabic 24 of 24 by manual
-search and 20 of 24 injected automatically, and 3 of 24 unrelated requests that still get a lesson.
-
-## Privacy
-
-- No request leaves your machine. The engine listens on a Unix socket inside a folder only your user can open.
-- The logs in `~/.zakera/state` hold counts, times and reason codes. They never hold your prompts or lesson text.
-- The engine is started with logging off.
-- Lessons are stored as you wrote them, after secrets and email addresses are redacted. They are yours to back
-  up, sync or keep in a private repository; zakera does not upload them anywhere.
-
-## Limits you should know
-
-- After 15 idle minutes the model sleeps and needs a second or two to wake. A hook waits at most 1.5 seconds,
-  so the first lookup after a long pause may be answered by word search.
-- The approval gate stops an agent from approving its own proposal through its shell tool (no terminal, no
-  approval). It is not a security boundary: any program running as you can edit the lesson files directly.
-- Cursor and Command Code get the session block only; their hooks cannot add text for a single message.
-- Agents with one hook (`first-turn`) get the memory once per session. After such an agent compacts its own
-  conversation, the memory may be gone until the next session.
+- zakera sends nothing anywhere. A lesson that an agent receives becomes part of its conversation, so it reaches that
+  agent's model provider like the rest of your chat.
+- The engine has no network port, only a socket in a folder that only you can open, and it runs with logging off.
+  zakera's own logs hold counts and times, never your words.
+- The approval question keeps an agent from approving its own proposal. It is not a security boundary: any program
+  that runs as you can edit the files.
+- After 15 idle minutes the model sleeps and needs a second or two to wake, so the first answer after a long pause
+  may come from word search.
+- In the exam, 3 of 24 unrelated requests still get a lesson, and 20 of the 24 Egyptian Arabic questions pass the
+  stricter cut-off for lessons added unasked. The 24 are for a search you run yourself.
+- Agents with a single hook get the memory once per session. If such an agent compacts its conversation, the memory
+  may be gone until the next session.
 
 ## Uninstall
 
 ```bash
-./uninstall.sh
+curl -fsSL https://raw.githubusercontent.com/Hany-R-Mahmoud/zakera/main/uninstall.sh | sh
 ```
 
-removes the engine service, the program, the model and the index, and keeps your lessons and settings.
-`./uninstall.sh --purge` removes the lessons too, after asking. Then remove the zakera lines from your
-agents' settings.
+This takes zakera out of your agents' settings and removes the engine, the program, the model and the index. Your
+lessons, settings and backups stay in `~/.zakera`. From a clone, `./uninstall.sh --purge` deletes those too, after
+asking. Node.js and `llama.cpp` stay installed.
 
 ## Development
 
-```bash
-npm test
-```
-
-runs the tests with a small fake engine, so they need no model and no network. `zakera exam` is the check
-that needs the real model.
+`npm test` runs the tests with a small fake engine, so they need no model and no network. `zakera exam` is the check
+with the real model. The pictures come from [docs/images/build.cjs](docs/images/build.cjs).
 
 ## Licence and credits
 
-zakera is under the [MIT licence](LICENSE). It has no runtime dependencies beyond Node.js.
-
-It talks to, but does not include:
-
-- [llama.cpp](https://github.com/ggml-org/llama.cpp) (`llama-server`), MIT licence
-- [EmbeddingGemma](https://ai.google.dev/gemma/docs/embeddinggemma), by Google, under the
-  [Gemma Terms of Use](https://ai.google.dev/gemma/terms). The model file is downloaded by the installer after
-  you accept those terms; it is not part of this repository.
+[MIT](LICENSE). zakera talks to, but does not include, [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) and
+[EmbeddingGemma](https://ai.google.dev/gemma/docs/embeddinggemma) by Google
+([Gemma Terms of Use](https://ai.google.dev/gemma/terms)). The pictures embed letters from IBM Plex Sans Arabic and
+JetBrains Mono, both under the [SIL Open Font License](https://openfontlicense.org).
