@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs zakera for the current user, or updates it. One question, then everything is set up.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Hany-R-Mahmoud/zakera/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Hany-R-Mahmoud/zakera/v0.1.1/install.sh | sh
 #   ./install.sh                   the same, from a clone
 #
 #   --yes                  do not ask (this also accepts the Gemma Terms of Use for the model)
@@ -17,14 +17,18 @@ MODEL_NAME="embeddinggemma-300m-qat-Q8_0"
 MODEL_URL="https://huggingface.co/ggml-org/embeddinggemma-300m-qat-q8_0-GGUF/resolve/main/embeddinggemma-300m-qat-Q8_0.gguf"
 MODEL_SHA256="6fa0c02a9c302be6f977521d399b4de3a46310a4f2621ee0063747881b673f67"
 LABEL="com.zakera.engine"
-SOURCE="${ZAKERA_SOURCE:-https://codeload.github.com/Hany-R-Mahmoud/zakera/tar.gz/refs/heads/main}"
+RELEASE="0.1.1"
+RELEASE_URL="https://github.com/Hany-R-Mahmoud/zakera/releases/download/v$RELEASE"
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n%s\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 # Paths are shown with ~, as the user knows them.
 short() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
-sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
+sha256() {
+  if command -v shasum >/dev/null; then shasum -a 256 "$1"
+  else sha256sum "$1"; fi | cut -d' ' -f1
+}
 # Piped from curl, stdin is the script itself, so the answer is read from the terminal.
 ask() {
   if [ -t 0 ]; then printf '%s ' "$1"; read -r reply
@@ -50,13 +54,17 @@ find_link_dir() {
 
 main() {
   yes=0; model_from=""; connect=1; service=1; engine=1
+  system="$(uname -s)"
+  case "$system" in Darwin) ;; Linux) service=0 ;; *) die "Use macOS or Linux for this installer" ;; esac
   here="$(cd "$(dirname "$0")" && pwd)"
   if [ ! -f "$here/bin/zakera.cjs" ] || [ ! -f "$here/engine/start.sh" ]; then
-    [ "$(uname -s)" = Darwin ] || die "this version runs on macOS only"
     download="$(mktemp -d)"
     trap 'rm -rf "$download"' EXIT
-    curl -fsSL --max-time 120 "$SOURCE" | tar -xz -C "$download" --strip-components 1 || die "could not download zakera from $SOURCE"
-    [ -f "$download/install.sh" ] || die "the download from $SOURCE is not complete"
+    curl -fsSL --max-time 120 -o "$download/zakera.tar.gz" "$RELEASE_URL/zakera.tar.gz" || die "Release v$RELEASE is unavailable"
+    expected="$(curl -fsSL --max-time 30 "$RELEASE_URL/zakera.tar.gz.sha256")" || die "Release checksum is unavailable"
+    [ "$(sha256 "$download/zakera.tar.gz")" = "$expected" ] || die "Release checksum mismatch"
+    tar -xzf "$download/zakera.tar.gz" -C "$download" || die "Could not unpack release v$RELEASE"
+    [ -f "$download/install.sh" ] || die "Release v$RELEASE is incomplete"
     /bin/sh "$download/install.sh" "$@"
     return
   fi
@@ -71,15 +79,39 @@ main() {
     esac
     shift
   done
-  [ "$(uname -s)" = Darwin ] || die "this version runs on macOS only (the engine is a launchd service)"
-
   home="${ZAKERA_HOME:-$HOME/.zakera}"
+  if [ "$service" = 1 ] && [ -n "${ZAKERA_ENGINE_SOCKET:-}" ] && [ "$ZAKERA_ENGINE_SOCKET" != "$home/engine/run/engine.sock" ]; then
+    die "For a custom socket use --no-service and start engine/start.sh with ZAKERA_ENGINE_SOCKET set"
+  fi
+  case "$home" in /*) ;; *) die "ZAKERA_HOME must be an absolute path" ;; esac
+  [ ! -L "$home" ] || die "ZAKERA_HOME cannot be a symbolic link"
+  legacy=0
+  if [ -d "$home" ]; then
+    home="$(cd "$home" && pwd -P)"
+    [ "$home" != / ] && [ "$home" != "$(cd "$HOME" && pwd -P)" ] || die "Choose a dedicated installation folder"
+    for part in .zakera-install app bin bin/zakera state engine engine/run engine/models lessons config.json backups; do
+      [ ! -L "$home/$part" ] || die "Refusing symbolic link: $home/$part"
+    done
+    if [ -f "$home/.zakera-install" ]; then
+      [ "$(cat "$home/.zakera-install")" = "$home" ] || die "Installation marker does not match this folder"
+      [ ! -e "$home/app" ] || [ -f "$home/app/.zakera-app" ] || die "Refusing to replace an unmarked app folder"
+    elif ! contents="$(ls -A "$home")"; then
+      die "Cannot inspect the installation folder"
+    elif [ -n "$contents" ]; then
+      [ -f "$home/app/bin/zakera.cjs" ] && [ -f "$home/bin/zakera" ] &&
+        grep -Fq '/app/bin/zakera.cjs" "$@"' "$home/bin/zakera" || die "Choose an empty folder or an existing Zakera installation"
+      legacy=1
+    fi
+  fi
   model="$home/engine/models/$MODEL_NAME.gguf"
   node_bin="$(find_node)"; engine_bin="$(find_engine)"; link_dir="$(find_link_dir)"
   brew_list=""
   [ -n "$node_bin" ] || brew_list="node"
   [ "$engine" = 0 ] || [ -n "$engine_bin" ] || brew_list="$brew_list llama.cpp"
   brew_list="${brew_list# }"
+  if [ "$system" = Linux ] && [ -n "$brew_list" ]; then
+    die "Install Node.js 22.5+ and, unless using --no-engine, llama-server. Put them on PATH and run again."
+  fi
   if [ -n "$brew_list" ] && ! command -v brew >/dev/null; then
     die "$brew_list is missing and Homebrew is not installed. Install Homebrew (https://brew.sh) and run this again"
   fi
@@ -90,7 +122,7 @@ main() {
 
   # 1. Say everything that will happen, then ask once.
   say ""
-  say "zakera: approved lessons for every coding agent, found by meaning, all on this Mac."
+  say "zakera: approved lessons for coding agents, found by meaning on this computer."
   say ""
   say "This will:"
   say "  - put the program in $(short "$home")${link_dir:+ and the command in $(short "$link_dir")}"
@@ -125,18 +157,45 @@ main() {
   fi
 
   # 3. The program.
-  mkdir -p "$home"; chmod 700 "$home"
-  rm -rf "$home/app.new"; mkdir -p "$home/app.new"
-  cp -R "$here/bin" "$here/lib" "$here/exam" "$here/docs" "$here/integrations" "$here/package.json" "$home/app.new/"
-  rm -rf "$home/app"; mv "$home/app.new" "$home/app"
+  mkdir -p "$home"; home="$(cd "$home" && pwd -P)"
+  model="$home/engine/models/$MODEL_NAME.gguf"
+  for file in "$home/engine/start.sh" "$home/engine/bin-path" "$model" "$model.part"; do
+    [ ! -L "$file" ] || die "Refusing symbolic link: $file"
+  done
+  chmod 700 "$home"
+  staging="$(mktemp -d "$home/.app.XXXXXXXX")"
+  cp -R "$here/bin" "$here/lib" "$here/exam" "$here/docs" "$here/integrations" "$here/package.json" "$staging/"
+  previous=""
+  if [ "$legacy" = 1 ]; then
+    mkdir -p "$home/backups"
+    previous="$(mktemp -d "$home/backups/legacy.XXXXXXXX")"
+    mv "$home/app" "$previous/app"
+    say "Previous program saved in $(short "$previous")"
+  elif [ -e "$home/app" ]; then
+    [ -f "$home/app/.zakera-app" ] || die "The installation changed during setup"
+    previous="$(mktemp -d "$home/.previous.XXXXXXXX")"
+    mv "$home/app" "$previous/app"
+  fi
+  touch "$staging/.zakera-app"
+  if ! mv "$staging" "$home/app"; then
+    if [ -n "${previous:-}" ]; then mv "$previous/app" "$home/app"; fi
+    die "Could not install the program"
+  fi
+  if [ "$legacy" = 0 ] && [ -n "$previous" ]; then rm -rf "$previous"; fi
+  printf '%s\n' "$home" > "$home/.zakera-install"
   mkdir -p "$home/bin" "$home/lessons/global" "$home/state" "$home/engine/models" "$home/engine/run"
   chmod 700 "$home/state" "$home/engine" "$home/engine/run"
   # The launcher holds the full path of node: apps started from the Dock do not have your shell's PATH.
+  launcher_path="$(printf '%s' "$home/app/bin/zakera.cjs" | sed "s/'/'\\\\''/g")"
+  launcher_node="$(printf '%s' "$node_bin" | sed "s/'/'\\\\''/g")"
+  launcher_home="$(printf '%s' "$home" | sed "s/'/'\\\\''/g")"
   cat > "$home/bin/zakera" <<EOF
 #!/bin/sh
-node="$node_bin"
+node='$launcher_node'
 [ -x "\$node" ] || node="\$(command -v node)"
-exec "\$node" "$home/app/bin/zakera.cjs" "\$@"
+[ -n "\${ZAKERA_HOME:-}" ] || ZAKERA_HOME='$launcher_home'
+export ZAKERA_HOME
+exec "\$node" '$launcher_path' "\$@"
 EOF
   chmod +x "$home/bin/zakera"
   [ -f "$home/config.json" ] || printf '{}\n' > "$home/config.json"
@@ -153,7 +212,7 @@ EOF
     printf '%s\n' "$engine_bin" > "$home/engine/bin-path"
     if [ "$have_model" = 0 ]; then
       if [ -n "$model_from" ]; then cp "$model_from" "$model.part"
-      else step "Model (313 MB)"; curl -L --fail --progress-bar -C - -o "$model.part" "$MODEL_URL" || die "the download stopped. Run this again: it continues where it stopped"; fi
+      else step "Model (313 MB)"; curl -L --fail --progress-bar --connect-timeout 15 --max-time 900 -C - -o "$model.part" "$MODEL_URL" || die "the download stopped. Run this again: it continues where it stopped"; fi
       [ "$(sha256 "$model.part")" = "$MODEL_SHA256" ] || { rm -f "$model.part"; die "the model file does not match the expected SHA-256, so it was removed. Run this again"; }
       mv "$model.part" "$model"
     fi
@@ -178,7 +237,6 @@ EOF
 </plist>
 EOF
       launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-      rm -f "$home/engine/run/engine.sock"
       launchctl bootstrap "gui/$(id -u)" "$plist"
       # The model loads in a second or two; the check below needs the socket.
       for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -S "$home/engine/run/engine.sock" ] && break; sleep 1; done
@@ -196,7 +254,7 @@ EOF
   elif [ "$engine" = 1 ] && [ "$service" = 0 ]; then say "Installed. Word search answers until you start the engine: sh $(short "$home")/engine/start.sh"
   else say "Installed, but the check above found a problem. Word search answers meanwhile."; fi
   say ""
-  [ "$command" = zakera ] || { say "Put the command on your PATH (add this to ~/.zshrc):"; say "  export PATH=\"$home/bin:\$PATH\""; say ""; }
+  [ "$command" = zakera ] || { say "Add this to your shell profile:"; say "  export PATH=\"$home/bin:\$PATH\""; say ""; }
   say "  See it work:            $command demo"
   say "  Write a first lesson:   $command lesson add \"Run the tests before every commit\" --global"
   say "  Approve it:             $command lesson review"

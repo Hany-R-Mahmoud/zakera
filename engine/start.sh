@@ -6,11 +6,15 @@ set -eu
 dir="$(cd "$(dirname "$0")" && pwd)"
 bin="${ZAKERA_ENGINE_BIN:-$(cat "$dir/bin-path" 2>/dev/null || command -v llama-server || true)}"
 model="$dir/models/${ZAKERA_MODEL:-embeddinggemma-300m-qat-Q8_0}.gguf"
-socket="$dir/run/engine.sock"
-[ -x "$bin" ] || { echo "zakera engine: llama-server not found (brew install llama.cpp)" >&2; exit 1; }
+socket="${ZAKERA_ENGINE_SOCKET:-$dir/run/engine.sock}"
+[ -x "$bin" ] || { echo "zakera engine: install llama-server or set ZAKERA_ENGINE_BIN" >&2; exit 1; }
 [ -f "$model" ] || { echo "zakera engine: model file missing: $model" >&2; exit 1; }
 umask 077
 mkdir -p "$dir/run"
 # A killed run leaves its socket file behind, and the next start cannot bind to it.
-rm -f "$socket"
+if [ -L "$socket" ] || { [ -e "$socket" ] && [ ! -S "$socket" ]; }; then
+  echo "zakera engine: refusing to replace a non-socket path" >&2
+  exit 1
+fi
+if [ "$socket" = "$dir/run/engine.sock" ]; then rm -f "$socket"; fi
 exec "$bin" -m "$model" --embedding --host "$socket" -np 1 --no-webui -c 2048 -b 2048 -ub 2048 -ngl 99 --sleep-idle-seconds 900 --log-disable

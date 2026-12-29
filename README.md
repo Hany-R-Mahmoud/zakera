@@ -8,10 +8,11 @@ Your coding agent makes a mistake, you correct it, and next week another agent m
 it when it matters, even when the question is in Arabic and the lesson is in English.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hany-R-Mahmoud/zakera/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Hany-R-Mahmoud/zakera/v0.1.1/install.sh | sh
 ```
 
-One command and one question. macOS only for now. [What it does to your Mac](#install) ·
+The release installer supports macOS and Linux. Windows can run the command-line word search from a checkout.
+[What the installer does](#install) ·
 [Undo it](#uninstall)
 
 <picture>
@@ -107,7 +108,8 @@ other agent that can run a command: `zakera connect other`.
 
 ## Install
 
-The command at the top shows its whole plan and asks once. Then it:
+The command at the top is for a published release. It downloads the matching archive and checks its SHA-256
+before extracting it. The installer shows its whole plan and asks once. On macOS it:
 
 1. puts the program in `~/.zakera` and the `zakera` command on your `PATH`;
 2. installs what is missing with [Homebrew](https://brew.sh): Node.js 22.5 or newer, and `llama.cpp`. It uses what
@@ -123,6 +125,14 @@ time you run `hermes chat`.
 
 Prefer to read before you run? Clone the repository and run `./install.sh`; it is the same script. Run it again to
 update. Your lessons and settings are never overwritten.
+
+On Linux, install Node.js 22.5 or newer and put `llama-server` on your path first. Use `./install.sh --yes --no-engine`
+for word search only. With the model installed, start the engine with `sh ~/.zakera/engine/start.sh`. The Linux
+installer leaves automatic startup to you.
+
+On Windows, run `node bin/zakera.cjs` from the checkout. Set `"semantic": { "enabled": false }` in
+`%USERPROFILE%\.zakera\config.json` to use word search. The Windows check covers the CLI and lesson formats.
+Engine setup and agent installation still require work on Windows.
 
 | Option | |
 | --- | --- |
@@ -161,12 +171,19 @@ You need about 350 MB of disk.
   "project_aliases": { "shop-frontend": "shop" },
   "session": { "total_chars": 6000, "invite": true },
   "lookup": { "first_prompt": true, "tool_failure": true, "max_hits": 3 },
-  "semantic": { "enabled": true, "min_score_auto": 0.45 }
+  "semantic": { "enabled": true, "min_score_auto": 0.46 }
 }
 ```
 
 - `lessons_dir`: keep the lessons elsewhere, for example in a notes vault or a private git repository.
-- `project_aliases`: for a folder that is not named like its project. Git worktrees are recognised without it.
+- `project_aliases`: map an absolute project path or a lower-case folder name to a lesson folder. Paths take priority.
+  Git worktrees share their main checkout's lessons. Arabic names are preserved.
+  The first checkout to use a name keeps the original lesson folder. Another checkout with the same name gets a
+  suffix. Zakera stores path hashes in `~/.zakera/projects/`. Keep these records when restoring a backup.
+  If two projects already shared a name, set path aliases before opening either one. For example,
+  `"project_aliases": { "/Users/me/work/shop": "shop", "/Users/me/demo/shop": "demo-shop" }`.
+  Review any mixed lessons manually. To reconnect a moved project or a name that previously lost Arabic letters,
+  map its new absolute path to its old lesson folder. Zakera does not move or rewrite existing lessons.
 - `session.invite`: the line that tells an agent how to propose a lesson.
 - `semantic.min_score_auto`: how sure the model must be before a lesson is added unasked. Raise it if agents get
   lessons that do not fit. Run `zakera exam` after a change.
@@ -183,15 +200,24 @@ You need about 350 MB of disk.
   that runs as you can edit the files.
 - After 15 idle minutes the model sleeps and needs a second or two to wake, so the first answer after a long pause
   may come from word search.
-- In the exam, 3 of 24 unrelated requests still get a lesson, and 20 of the 24 Egyptian Arabic questions pass the
+- In the bundled exam, 1 of 24 unrelated requests still gets a lesson, and 20 of the 24 Egyptian Arabic questions pass the
   stricter cut-off for lessons added unasked. The 24 are for a search you run yourself.
 - Agents with a single hook get the memory once per session. If such an agent compacts its conversation, the memory
   may be gone until the next session.
 
+## Upgrading from 0.1.0
+
+Run the installer again before using the new uninstaller. It recognises the old launcher, keeps the old program
+under `backups/`, and records the installation location in `.zakera-install`. Use a dedicated empty folder for
+a new installation. Updates replace the managed `app/` directory, so keep your own files outside it.
+
+For a custom engine socket, install with `--no-service` and set `ZAKERA_ENGINE_SOCKET` to the same absolute path
+for both the manual engine and the client. Use a private directory and a free socket name.
+
 ## Uninstall
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hany-R-Mahmoud/zakera/main/uninstall.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Hany-R-Mahmoud/zakera/v0.1.1/uninstall.sh | sh
 ```
 
 This takes zakera out of your agents' settings and removes the engine, the program, the model and the index. Your
@@ -200,8 +226,20 @@ asking. Node.js and `llama.cpp` stay installed.
 
 ## Development
 
+Zakera is a standalone distribution of the lesson and search features from the local memory system.
+For fixes that affect both, fix and test the local source first, then port the change to Zakera. The installer
+and uninstaller belong to Zakera. Publish code and sample lessons only. Local lessons and runtime state stay
+on the machine. Use patch releases for fixes that preserve the existing commands and data format.
+
 `npm test` runs the tests with a small fake engine, so they need no model and no network. `zakera exam` is the check
-with the real model. The pictures come from [docs/images/build.cjs](docs/images/build.cjs).
+with the real model. Run `zakera exam exam/holdout.json` for extra phrasings and unrelated shop requests.
+`node exam/scale.cjs` adds 1,024 synthetic lessons outside the target project and measures the full exam,
+including the cold index. These fixtures are public samples.
+
+The checks workflow runs the full suite on macOS and Linux and a CLI smoke test on Windows. A release tag
+matching the package and installer versions publishes the archive and checksum after the checks pass.
+
+The pictures come from [docs/images/build.cjs](docs/images/build.cjs).
 
 ## Licence and credits
 

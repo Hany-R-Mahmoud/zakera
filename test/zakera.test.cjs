@@ -38,7 +38,7 @@ async function engine(home, delay = 0, more = 0) {
 // A throwaway home with one repository, "shop". Session start shows lessons by name only (lessons_chars: 1),
 // so the first-prompt lookup has something to add; a test that wants them in full sets its own budget.
 function fixture({ semantic, session, lookup } = {}) {
-  const home = mkdtempSync(path.join(tmpdir(), 'zakera-'));
+  const home = mkdtempSync(path.join(process.platform === 'linux' ? require('node:os').homedir() : tmpdir(), 'zakera-'));
   const data = path.join(home, '.zakera'), repo = path.join(home, 'repo/shop'), lessons = path.join(data, 'lessons');
   mkdirSync(path.join(repo, '.git'), { recursive: true });
   mkdirSync(data, { recursive: true });
@@ -341,6 +341,36 @@ test('a git worktree and a folder with spaces resolve to the name their lessons 
     assert.match(start, /by name; search for the full text\] room/);
     assert.match(start, /--project find-your-room/);
   } finally { rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('Arabic projects keep separate lessons across checkouts and a path alias can reconnect a moved project', (t) => {
+  const f = fixture({ semantic: { enabled: false } });
+  t.after(() => rmSync(f.home, { recursive: true, force: true }));
+  const repos = ['one', 'two', 'moved'].map((part) => path.join(f.home, part, 'إدارة المخزون'));
+  for (const repo of repos) mkdirSync(path.join(repo, '.git'), { recursive: true });
+  const add = (repo) => JSON.parse(f.run(['lesson', 'add', 'Always verify the warehouse address'], '', repo).stdout).proposed[0].project;
+  const first = add(repos[0]), second = add(repos[1]);
+  assert.equal(first, 'إدارة-المخزون');
+  assert.match(second, /^إدارة-المخزون-[a-f0-9]{12}$/);
+  f.lesson('stock', 'Check available inventory.', { project: first });
+  const search = (repo) => JSON.parse(f.run(['search', 'inventory', '--json'], '', repo).stdout).hits;
+  assert.equal(search(repos[1]).length, 0);
+  assert.equal(search(repos[0]).length, 1);
+  const moved = require('node:fs').realpathSync(repos[2]).normalize('NFC');
+  writeFileSync(path.join(f.data, 'config.json'), JSON.stringify({ project_aliases: { [moved]: first } }));
+  assert.equal(search(repos[2]).length, 1);
+  assert.equal(f.find('inventory', ['--project', 'إدارة المخزون']).hits.length, 1);
+});
+
+test('malformed semantic settings are reported while word search stays available', (t) => {
+  const f = fixture();
+  t.after(() => rmSync(f.home, { recursive: true, force: true }));
+  f.lesson('lookup', 'Verify the inventory count.');
+  for (const semantic of [null, [], 'false', { model: ' ' }, { refresh_max_lessons: 1.5 }, { query_max_chars: 90.5 }]) {
+    writeFileSync(path.join(f.data, 'config.json'), JSON.stringify({ semantic }));
+    assert.deepEqual(JSON.parse(f.run(['status']).stdout).reason_codes, ['invalid_config']);
+    assert.equal(f.find('inventory').hits.length, 1);
+  }
 });
 
 test('status tells a switched-off search from a broken setting, and rebuild keeps the index when the engine is away', async () => {
