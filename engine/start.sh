@@ -7,7 +7,7 @@ dir="$(cd "$(dirname "$0")" && pwd)"
 bin="${ZAKERA_ENGINE_BIN:-$(cat "$dir/bin-path" 2>/dev/null || command -v llama-server || true)}"
 model="$dir/models/${ZAKERA_MODEL:-embeddinggemma-300m-qat-Q8_0}.gguf"
 socket="${ZAKERA_ENGINE_SOCKET:-$dir/run/engine.sock}"
-[ -x "$bin" ] || { echo "zakera engine: llama-server not found (brew install llama.cpp)" >&2; exit 1; }
+[ -x "$bin" ] || { echo "zakera engine: install llama-server or set ZAKERA_ENGINE_BIN" >&2; exit 1; }
 [ -f "$model" ] || { echo "zakera engine: model file missing: $model" >&2; exit 1; }
 umask 077
 mkdir -p "$dir/run"

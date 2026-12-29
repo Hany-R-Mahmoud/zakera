@@ -38,7 +38,7 @@ async function engine(home, delay = 0, more = 0) {
 // A throwaway home with one repository, "shop". Session start shows lessons by name only (lessons_chars: 1),
 // so the first-prompt lookup has something to add; a test that wants them in full sets its own budget.
 function fixture({ semantic, session, lookup } = {}) {
-  const home = mkdtempSync(path.join(tmpdir(), 'zakera-'));
+  const home = mkdtempSync(path.join(process.platform === 'linux' ? require('node:os').homedir() : tmpdir(), 'zakera-'));
   const data = path.join(home, '.zakera'), repo = path.join(home, 'repo/shop'), lessons = path.join(data, 'lessons');
   mkdirSync(path.join(repo, '.git'), { recursive: true });
   mkdirSync(data, { recursive: true });

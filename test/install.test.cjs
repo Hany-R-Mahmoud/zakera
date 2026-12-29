@@ -18,7 +18,7 @@ function fixture(t) {
   return { home, bin, data, env, run, install: () => run('install.sh', '--yes', '--no-connect', '--no-engine') };
 }
 
-test('shared or linked installation folders stay untouched', { skip: process.platform !== 'darwin' }, (t) => {
+test('shared or linked installation folders stay untouched', (t) => {
   const f = fixture(t);
   fs.mkdirSync(path.join(f.data, 'app'), { recursive: true });
   const keep = path.join(f.data, 'app/keep');
@@ -32,7 +32,7 @@ test('shared or linked installation folders stay untouched', { skip: process.pla
   assert.equal(fs.readFileSync(keep, 'utf8'), 'untouched');
 });
 
-test('install, upgrade and uninstall preserve lessons, backups and unrelated files', { skip: process.platform !== 'darwin' }, (t) => {
+test('install, upgrade and uninstall preserve lessons, backups and unrelated files', (t) => {
   const f = fixture(t);
   const ok = (result) => assert.equal(result.status, 0, result.stderr || result.error?.message);
   ok(f.install());

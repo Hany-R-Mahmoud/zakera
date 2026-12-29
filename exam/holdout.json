@@ -1,0 +1,217 @@
+{
+  "about": "Independent phrasings and unrelated shop requests for the bundled sample lessons.",
+  "lessons_dir": "lessons",
+  "pass": {
+    "holdout-en": 0.9,
+    "holdout-ar": 0.83,
+    "holdout-en-automatic": 0.75,
+    "holdout-ar-automatic": 0.67,
+    "no-lesson-max": 0.25
+  },
+  "items": [
+    {
+      "set": "holdout-en",
+      "lesson": "L-ex01",
+      "project": "shop",
+      "q": "We're about to add a column to production. What preflight would catch a migration failure?"
+    },
+    {
+      "set": "holdout-ar",
+      "lesson": "L-ex01",
+      "project": "shop",
+      "q": "هنزوّد عمود في قاعدة بيانات الإنتاج. نجرب التعديل فين الأول؟"
+    },
+    {
+      "set": "holdout-en",
+      "lesson": "L-ex02",
+      "project": "shop",
+      "q": "A config file has actual deployment credentials. Can I share it in the repository?"
+    },
+    {
+      "set": "holdout-ar",
+      "lesson": "L-ex02",
+      "project": "shop",
+      "q": "ملف الإعدادات فيه بيانات دخول فعلية. ينفع أحطه في المستودع؟"
+    },
+    {
+      "set": "holdout-en",
+      "lesson": "L-ex03",
+      "project": "shop",
+      "q": "People in Cairo and Toronto see different order dates. How should we persist the event time?"
+    },
+    {
+      "set": "holdout-ar",
+      "lesson": "L-ex03",
+      "project": "shop",
+      "q": "الطلب بيظهر بتاريخ مختلف في القاهرة وتورونتو. نخزن وقت الطلب بإيه؟"
+    },
+    {
+      "set": "holdout-en",
+      "lesson": "L-ex04",
+      "project": "shop",
+      "q": "Our pipeline silently switched JavaScript runtimes. How can we keep it consistent?"
+    },
+    {
+      "set": "holdout-ar",
+      "lesson": "L-ex04",
+      "project": "shop",
+      "q": "التشغيل الآلي غيّر إصدار بيئة جافاسكريبت لوحده. نثبته إزاي؟"
+    },
+    {
+      "set": "holdout-en",
+      "lesson": "L-ex05",
+      "project": "shop",
+      "q": "A teammate ran npm even though the repo already has yarn.lock. Which tool should they use?"
+    },
+    {
+      "set": "holdout-ar",
+      "lesson": "L-ex05",
+      "project": "shop",
+      "q": "زميلي استخدم مدير حزم مختلف عن اللي محدده ملف القفل. نستخدم أنهي واحد؟"
+    },
+    {
+      "set": "holdout-en",
+      "lesson": "L-ex06",
+      "project": "shop",
+      "q": "The service is still waiting on an upstream response after several minutes."
+    },
+    {
+      "set": "holdout-ar",
+      "lesson": "L-ex06",
+      "project": "shop",
+      "q": "الخدمة التانية لسه مردتش بقالها دقايق. نوقف انتظار الرد إزاي؟"
+    },
+    {
+      "set": "holdout-en",
+      "lesson": "L-ex07",
+      "project": "shop",
+      "q": "A client retried a write after a dropped connection and the same action ran twice."
+    },
+    {
+      "set": "holdout-ar",
+      "lesson": "L-ex07",
+      "project": "shop",
+      "q": "الاتصال قطع بعد التسجيل ولما العميل أعاد الطلب العملية اتنفذت مرتين."
+    },
+    {
+      "set": "holdout-en",
+      "lesson": "L-ex08",
+      "project": "shop",
+      "q": "The dashboard throws when an empty response is used to render the first card."
+    },
+    {
+      "set": "holdout-ar",
+      "lesson": "L-ex08",
+      "project": "shop",
+      "q": "لو النتيجة فاضية، الشاشة بتنهار وهي بتحاول تعرض أول عنصر."
+    },
+    {
+      "set": "holdout-en",
+      "lesson": "L-ex09",
+      "project": "shop",
+      "q": "Fetching the entire audit history in one request is slowing the dashboard."
+    },
+    {
+      "set": "holdout-ar",
+      "lesson": "L-ex09",
+      "project": "shop",
+      "q": "الشاشة بطيئة عشان الطلب بيرجّع كل سجل العمليات دفعة واحدة."
+    },
+    {
+      "set": "holdout-en",
+      "lesson": "L-ex10",
+      "project": "shop",
+      "q": "A broken checkout keeps slipping through reviews. How should I capture the failure before repairing it?"
+    },
+    {
+      "set": "holdout-ar",
+      "lesson": "L-ex10",
+      "project": "shop",
+      "q": "مشكلة الشراء بترجع كل مرة. أسجلها إزاي في اختبار قبل ما أصلحها؟"
+    },
+    {
+      "set": "holdout-en",
+      "lesson": "L-ex11",
+      "project": "shop",
+      "q": "My branch history changed after rebasing. It is also used by teammates. What should I avoid doing?"
+    },
+    {
+      "set": "holdout-ar",
+      "lesson": "L-ex11",
+      "project": "shop",
+      "q": "عدلت تاريخ الفرع بعد الدمج، وفيه زمايل شغالين عليه. أتجنب إيه قبل الرفع؟"
+    },
+    {
+      "set": "holdout-en",
+      "lesson": "L-ex12",
+      "project": "shop",
+      "q": "The Arabic layout puts the navigation chevron on the English-facing edge."
+    },
+    {
+      "set": "holdout-ar",
+      "lesson": "L-ex12",
+      "project": "shop",
+      "q": "سهم التنقل في الواجهة العربي طالع ناحية الإنجليزي. أظبط الاتجاه إزاي؟"
+    },
+    {
+      "set": "no-lesson",
+      "project": "shop",
+      "q": "Change the shop header from navy to teal."
+    },
+    {
+      "set": "no-lesson",
+      "project": "shop",
+      "q": "Write captions for the product photography."
+    },
+    {
+      "set": "no-lesson",
+      "project": "shop",
+      "q": "Make the button corners less rounded."
+    },
+    {
+      "set": "no-lesson",
+      "project": "shop",
+      "q": "Translate the store tagline into Italian."
+    },
+    {
+      "set": "no-lesson",
+      "project": "shop",
+      "q": "Move the logo above the welcome message."
+    },
+    {
+      "set": "no-lesson",
+      "project": "shop",
+      "q": "Choose a typeface for the printed price tags."
+    },
+    {
+      "set": "no-lesson",
+      "project": "shop",
+      "q": "اعمل خلفية بيضة لصورة المنتج."
+    },
+    {
+      "set": "no-lesson",
+      "project": "shop",
+      "q": "بدّل صورة الغلاف بصورة من الاستوديو."
+    },
+    {
+      "set": "no-lesson",
+      "project": "shop",
+      "q": "خلّي خط العناوين أتقل شوية."
+    },
+    {
+      "set": "no-lesson",
+      "project": "shop",
+      "q": "اكتب وصف مختصر للشنطة القماش."
+    },
+    {
+      "set": "no-lesson",
+      "project": "shop",
+      "q": "اختار لون زرار يناسب الشعار."
+    },
+    {
+      "set": "no-lesson",
+      "project": "shop",
+      "q": "رتّب الصور حسب الموسم في صفحة المعرض."
+    }
+  ]
+}

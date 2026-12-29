@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs zakera for the current user, or updates it. One question, then everything is set up.
 #
-#   curl -fsSL https://raw.githubusercontent.com/Hany-R-Mahmoud/zakera/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/Hany-R-Mahmoud/zakera/v0.1.1/install.sh | sh
 #   ./install.sh                   the same, from a clone
 #
 #   --yes                  do not ask (this also accepts the Gemma Terms of Use for the model)
@@ -17,14 +17,18 @@ MODEL_NAME="embeddinggemma-300m-qat-Q8_0"
 MODEL_URL="https://huggingface.co/ggml-org/embeddinggemma-300m-qat-q8_0-GGUF/resolve/main/embeddinggemma-300m-qat-Q8_0.gguf"
 MODEL_SHA256="6fa0c02a9c302be6f977521d399b4de3a46310a4f2621ee0063747881b673f67"
 LABEL="com.zakera.engine"
-SOURCE="${ZAKERA_SOURCE:-https://codeload.github.com/Hany-R-Mahmoud/zakera/tar.gz/refs/heads/main}"
+RELEASE="0.1.1"
+RELEASE_URL="https://github.com/Hany-R-Mahmoud/zakera/releases/download/v$RELEASE"
 
 say() { printf '%s\n' "$*"; }
 step() { printf '\n%s\n' "$*"; }
 die() { printf 'install: %s\n' "$*" >&2; exit 1; }
 # Paths are shown with ~, as the user knows them.
 short() { case "$1" in "$HOME"/*) printf '~%s' "${1#"$HOME"}" ;; *) printf '%s' "$1" ;; esac; }
-sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
+sha256() {
+  if command -v shasum >/dev/null; then shasum -a 256 "$1"
+  else sha256sum "$1"; fi | cut -d' ' -f1
+}
 # Piped from curl, stdin is the script itself, so the answer is read from the terminal.
 ask() {
   if [ -t 0 ]; then printf '%s ' "$1"; read -r reply
@@ -50,13 +54,17 @@ find_link_dir() {
 
 main() {
   yes=0; model_from=""; connect=1; service=1; engine=1
+  system="$(uname -s)"
+  case "$system" in Darwin) ;; Linux) service=0 ;; *) die "Use macOS or Linux for this installer" ;; esac
   here="$(cd "$(dirname "$0")" && pwd)"
   if [ ! -f "$here/bin/zakera.cjs" ] || [ ! -f "$here/engine/start.sh" ]; then
-    [ "$(uname -s)" = Darwin ] || die "this version runs on macOS only"
     download="$(mktemp -d)"
     trap 'rm -rf "$download"' EXIT
-    curl -fsSL --max-time 120 "$SOURCE" | tar -xz -C "$download" --strip-components 1 || die "could not download zakera from $SOURCE"
-    [ -f "$download/install.sh" ] || die "the download from $SOURCE is not complete"
+    curl -fsSL --max-time 120 -o "$download/zakera.tar.gz" "$RELEASE_URL/zakera.tar.gz" || die "Release v$RELEASE is unavailable"
+    expected="$(curl -fsSL --max-time 30 "$RELEASE_URL/zakera.tar.gz.sha256")" || die "Release checksum is unavailable"
+    [ "$(sha256 "$download/zakera.tar.gz")" = "$expected" ] || die "Release checksum mismatch"
+    tar -xzf "$download/zakera.tar.gz" -C "$download" || die "Could not unpack release v$RELEASE"
+    [ -f "$download/install.sh" ] || die "Release v$RELEASE is incomplete"
     /bin/sh "$download/install.sh" "$@"
     return
   fi
@@ -71,8 +79,6 @@ main() {
     esac
     shift
   done
-  [ "$(uname -s)" = Darwin ] || die "this version runs on macOS only (the engine is a launchd service)"
-
   home="${ZAKERA_HOME:-$HOME/.zakera}"
   if [ "$service" = 1 ] && [ -n "${ZAKERA_ENGINE_SOCKET:-}" ] && [ "$ZAKERA_ENGINE_SOCKET" != "$home/engine/run/engine.sock" ]; then
     die "For a custom socket use --no-service and start engine/start.sh with ZAKERA_ENGINE_SOCKET set"
@@ -103,6 +109,9 @@ main() {
   [ -n "$node_bin" ] || brew_list="node"
   [ "$engine" = 0 ] || [ -n "$engine_bin" ] || brew_list="$brew_list llama.cpp"
   brew_list="${brew_list# }"
+  if [ "$system" = Linux ] && [ -n "$brew_list" ]; then
+    die "Install Node.js 22.5+ and, unless using --no-engine, llama-server. Put them on PATH and run again."
+  fi
   if [ -n "$brew_list" ] && ! command -v brew >/dev/null; then
     die "$brew_list is missing and Homebrew is not installed. Install Homebrew (https://brew.sh) and run this again"
   fi
@@ -113,7 +122,7 @@ main() {
 
   # 1. Say everything that will happen, then ask once.
   say ""
-  say "zakera: approved lessons for every coding agent, found by meaning, all on this Mac."
+  say "zakera: approved lessons for coding agents, found by meaning on this computer."
   say ""
   say "This will:"
   say "  - put the program in $(short "$home")${link_dir:+ and the command in $(short "$link_dir")}"
@@ -203,7 +212,7 @@ EOF
     printf '%s\n' "$engine_bin" > "$home/engine/bin-path"
     if [ "$have_model" = 0 ]; then
       if [ -n "$model_from" ]; then cp "$model_from" "$model.part"
-      else step "Model (313 MB)"; curl -L --fail --progress-bar -C - -o "$model.part" "$MODEL_URL" || die "the download stopped. Run this again: it continues where it stopped"; fi
+      else step "Model (313 MB)"; curl -L --fail --progress-bar --connect-timeout 15 --max-time 900 -C - -o "$model.part" "$MODEL_URL" || die "the download stopped. Run this again: it continues where it stopped"; fi
       [ "$(sha256 "$model.part")" = "$MODEL_SHA256" ] || { rm -f "$model.part"; die "the model file does not match the expected SHA-256, so it was removed. Run this again"; }
       mv "$model.part" "$model"
     fi
@@ -245,7 +254,7 @@ EOF
   elif [ "$engine" = 1 ] && [ "$service" = 0 ]; then say "Installed. Word search answers until you start the engine: sh $(short "$home")/engine/start.sh"
   else say "Installed, but the check above found a problem. Word search answers meanwhile."; fi
   say ""
-  [ "$command" = zakera ] || { say "Put the command on your PATH (add this to ~/.zshrc):"; say "  export PATH=\"$home/bin:\$PATH\""; say ""; }
+  [ "$command" = zakera ] || { say "Add this to your shell profile:"; say "  export PATH=\"$home/bin:\$PATH\""; say ""; }
   say "  See it work:            $command demo"
   say "  Write a first lesson:   $command lesson add \"Run the tests before every commit\" --global"
   say "  Approve it:             $command lesson review"
