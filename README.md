@@ -8,7 +8,9 @@ Your coding agent makes a mistake, you correct it, and next week another agent m
 it when it matters, even when the question is in Arabic and the lesson is in English.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hany-R-Mahmoud/zakera/v0.1.1/install.sh | sh
+git clone https://github.com/Hany-R-Mahmoud/zakera.git
+cd zakera
+sh install.sh
 ```
 
 The release installer supports macOS and Linux. Windows can run the command-line word search from a checkout.
@@ -43,12 +45,14 @@ Cursor and Command Code get the first moment only, and the third is for Claude C
 
 ## Nothing counts until you say yes
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/lesson-dark.svg">
-  <img alt="A lesson is proposed by you or an agent. If you say yes it is approved and used in every agent for 180 days, and 180 days more each time it is learned again. If you say no it is rejected and not proposed again." src="docs/images/lesson-light.svg">
-</picture>
-
-Agents may propose lessons. They cannot approve them: approval asks for a typed answer in a terminal.
+Agents may propose lessons. Approval requires a typed answer in a terminal. Review shows the scope,
+expiry date and lesson text. If the file changes, review it again. Only proposals can be rejected.
+**New approvals stay active by default.** Set `lesson.expiry_days` to a positive integer to count days
+from approval, or omit it or use `null` for no deadline. A repeat increases `seen_count` without extending
+an existing deadline. Repeating an expired rule sends it back for review. Rejection blocks repeats for
+180 days independently of expiry.
+A different number, unit, comparison or instruction stays separate. Equivalent Arabic and Western digits
+count as the same number within a project.
 
 ```bash
 zakera lesson add "Prices are stored as whole piastres, never as floating-point pounds" \
@@ -56,11 +60,12 @@ zakera lesson add "Prices are stored as whole piastres, never as floating-point 
 zakera lesson review                                # you: yes, no, or later
 ```
 
-Each lesson is a Markdown file you can read, edit, move and keep in git:
+Each lesson is a Markdown file. Older files with explicit dates still work unchanged:
 
 ```markdown
 ---
 type: lesson
+id: L-price
 project: shop
 kind: mistake
 status: approved
@@ -76,6 +81,46 @@ A cart total was off by one piastre.
 - A lesson belongs to the git repository you are in. `--global` makes it count everywhere.
 - `--error "<exact error line>"` brings the lesson back when a tool call fails with that line.
 - Secrets and email addresses are replaced with `[REDACTED]` before anything is written.
+
+### Correct a lesson without losing its history
+
+Use `zakera lesson add "Store all prices as integer piastres, including refunds" --project shop --topic billing/prices --supersedes L-price`.
+The JSON input to `lesson propose` accepts `topic_key` and `supersedes` too. A topic belongs to one project.
+Only an explicit replacement can take over a current topic. A proposal is visible in manual search with a label;
+the old decision stays active until you approve the new one. A shortened example after approval:
+
+```markdown
+---
+type: lesson
+id: L-price-v2
+project: shop
+kind: mistake
+status: approved
+approved_at: 2026-12-29
+topic_key: billing/prices
+version: 2
+supersedes: L-price
+---
+# Store all prices as integer piastres, including refunds
+```
+
+Use `zakera lesson list --status all --json` for history. Keep the files together: the approved successor
+marks the original as superseded at read time. Removing or moving the successor alone can expose the old rule.
+If the original changes during review, check it and propose the correction again against the current ID.
+`pinned` and `review_after` never grant approval or expire a rule.
+
+### Keep or remove old deadlines
+
+`zakera lesson migrate` previews eligible files and separates expired lessons for review. Nothing changes
+on install or in a hook. In a terminal, `zakera lesson migrate --apply <id>` asks before removing one active
+lesson's deadline, including in an external store. Save the returned `backup_id`. `zakera lesson migrate --undo <backup_id>`
+restores the original bytes only if the file still matches. Backups under `~/.zakera/backups/lesson-migration/`
+include the original text and path. Keep them private; uninstall with `--purge` removes them even for external lessons.
+
+**Recovery:** Writes use a short exclusive lock in the lessons folder. After a crash, verify that the PID in
+`.zakera-write.lock` is no longer writing and stop all writers before removing a stale lock. Unpublished `.tmp`
+files are ignored. Back up the entire store before using versions. Older readers do not understand replacement
+links: restore a compatible snapshot before downgrading, then run `zakera rebuild`.
 
 ## How it works
 
@@ -108,8 +153,9 @@ other agent that can run a command: `zakera connect other`.
 
 ## Install
 
-The command at the top is for a published release. It downloads the matching archive and checks its SHA-256
-before extracting it. The installer shows its whole plan and asks once. On macOS it:
+While the repository is private, use an account with read access and the clone above. Preview with
+`sh install.sh --dry-run`. Use `sh install.sh --help` for options. The installer shows its plan and asks once.
+On macOS it:
 
 1. puts the program in `~/.zakera` and the `zakera` command on your `PATH`;
 2. installs what is missing with [Homebrew](https://brew.sh): Node.js 22.5 or newer, and `llama.cpp`. It uses what
@@ -123,10 +169,13 @@ before extracting it. The installer shows its whole plan and asks once. On macOS
 Two agents then want a word from you: in **Codex** type `/hooks` and trust the zakera hooks; **Hermes** asks the next
 time you run `hermes chat`.
 
-Prefer to read before you run? Clone the repository and run `./install.sh`; it is the same script. Run it again to
-update. Your lessons and settings are never overwritten.
+Run `sh install.sh` again from the updated clone to upgrade. Keep your lessons outside managed program,
+engine and state paths. For a custom location, set `ZAKERA_HOME` to a dedicated absolute path.
+OpenCode, Kilo and Amp use the installed launcher even without that variable. An explicit `ZAKERA_BIN`
+in the agent environment overrides it. Run `zakera doctor` to check registration and launcher response.
+Start a real session in each agent to verify integration and trust settings.
 
-On Linux, install Node.js 22.5 or newer and put `llama-server` on your path first. Use `./install.sh --yes --no-engine`
+On Linux, install Node.js 22.5 or newer and put `llama-server` on your path first. Use `sh install.sh --yes --no-engine`
 for word search only. With the model installed, start the engine with `sh ~/.zakera/engine/start.sh`. The Linux
 installer leaves automatic startup to you.
 
@@ -154,7 +203,7 @@ You need about 350 MB of disk.
 | `zakera lesson add "<rule>"` | Propose a lesson |
 | `zakera lesson review` | Approve or reject what waits for you |
 | `zakera lesson list` | See the lessons (`--status all`) |
-| `zakera search "<query>"` | Search the approved lessons |
+| `zakera search "<query>"` | Search current approved lessons and labelled proposals. Only current approved lessons reach agents automatically. |
 | `zakera connect`, `zakera disconnect` | Add zakera to your agents, or take it out (`--dry-run` shows the changes) |
 | `zakera doctor` | Check the installation step by step |
 | `zakera exam` | Judge the search with 72 fixed questions |
@@ -196,8 +245,9 @@ You need about 350 MB of disk.
   agent's model provider like the rest of your chat.
 - The engine has no network port, only a socket in a folder that only you can open, and it runs with logging off.
   zakera's own logs hold counts and times, never your words.
-- The approval question keeps an agent from approving its own proposal. It is not a security boundary: any program
-  that runs as you can edit the files.
+- A terminal prompt cannot verify identity. You and programs running as you can edit the Markdown files directly.
+  Zakera masks common secrets before saving proposals. It can miss secrets and does not clean earlier files
+  or direct edits. Remove sensitive text before adding or approving a lesson.
 - After 15 idle minutes the model sleeps and needs a second or two to wake, so the first answer after a long pause
   may come from word search.
 - In the bundled exam, 1 of 24 unrelated requests still gets a lesson, and 20 of the 24 Egyptian Arabic questions pass the
@@ -217,12 +267,23 @@ for both the manual engine and the client. Use a private directory and a free so
 ## Uninstall
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hany-R-Mahmoud/zakera/v0.1.1/uninstall.sh | sh
+zakera uninstall --dry-run
+zakera uninstall
 ```
 
-This takes zakera out of your agents' settings and removes the engine, the program, the model and the index. Your
-lessons, settings and backups stay in `~/.zakera`. From a clone, `./uninstall.sh --purge` deletes those too, after
-asking. Node.js and `llama.cpp` stay installed.
+Removal works offline. The installed `sh "$HOME/.zakera/app/uninstall.sh"` uses the same command.
+For a custom installation use its launcher or set `ZAKERA_HOME` when running the script. A script piped
+to `sh` reads confirmation from the terminal. Stop a manual engine yourself on Linux or with `--no-service`.
+
+Review the paths, then type `yes` or cancel with Enter. Removal disconnects agents and removes the managed
+service, program, model and index. Lessons, settings, logs, project aliases and backups stay. External lessons,
+Node.js and `llama.cpp` stay too. `--yes` skips the first question. `--purge` always asks separately before
+deleting **everything** inside the displayed installation folder, including unrelated files and backups.
+
+Zakera records agent names, settings paths and launcher identity in `state/connections.json` so a change to
+`CODEX_HOME` or `CLAUDE_CONFIG_DIR` does not strand hooks. If removal stops, repair the listed file or
+restore its matching copy from `backups/`, then repeat the preview. For an older installation without a
+record, set the original agent directories first. Never create a marker by hand.
 
 ## Development
 

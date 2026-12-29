@@ -52,12 +52,37 @@ find_link_dir() {
   done
 }
 
+options() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --help|-h) help=1 ;;
+      --dry-run) dry=1 ;;
+      --yes) yes=1 ;;
+      --model) [ -z "$model_from" ] || die "Duplicate --model"; case "${2:-}" in ""|--*) die "--model needs a file" ;; esac; model_from="$2"; shift ;;
+      --no-connect) connect=0 ;;
+      --no-service) service=0 ;;
+      --no-engine) engine=0; service=0 ;;
+      *) echo "unknown option: $1" >&2; exit 64 ;;
+    esac
+    shift
+  done
+  [ "$engine" = 1 ] || [ -z "$model_from" ] || die "--model conflicts with --no-engine"
+}
+
 main() {
   yes=0; model_from=""; connect=1; service=1; engine=1
+  help=0; dry=0
+  options "$@"
+  if [ "$help" = 1 ]; then
+    say "Usage: sh install.sh [--yes] [--dry-run] [--no-connect] [--no-service] [--no-engine | --model FILE]"
+    say "--yes accepts Gemma terms for downloads. --no-engine installs word search only."
+    return
+  fi
   system="$(uname -s)"
   case "$system" in Darwin) ;; Linux) service=0 ;; *) die "Use macOS or Linux for this installer" ;; esac
   here="$(cd "$(dirname "$0")" && pwd)"
   if [ ! -f "$here/bin/zakera.cjs" ] || [ ! -f "$here/engine/start.sh" ]; then
+    if [ "$dry" = 1 ]; then say "Would download and verify v$RELEASE for ${ZAKERA_HOME:-$HOME/.zakera} with options: $*"; return; fi
     download="$(mktemp -d)"
     trap 'rm -rf "$download"' EXIT
     curl -fsSL --max-time 120 -o "$download/zakera.tar.gz" "$RELEASE_URL/zakera.tar.gz" || die "Release v$RELEASE is unavailable"
@@ -68,17 +93,6 @@ main() {
     /bin/sh "$download/install.sh" "$@"
     return
   fi
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --yes) yes=1 ;;
-      --model) model_from="${2:?--model needs a file}"; shift ;;
-      --no-connect) connect=0 ;;
-      --no-service) service=0 ;;
-      --no-engine) engine=0; service=0 ;;
-      *) echo "unknown option: $1" >&2; exit 64 ;;
-    esac
-    shift
-  done
   home="${ZAKERA_HOME:-$HOME/.zakera}"
   if [ "$service" = 1 ] && [ -n "${ZAKERA_ENGINE_SOCKET:-}" ] && [ "$ZAKERA_ENGINE_SOCKET" != "$home/engine/run/engine.sock" ]; then
     die "For a custom socket use --no-service and start engine/start.sh with ZAKERA_ENGINE_SOCKET set"
@@ -89,7 +103,7 @@ main() {
   if [ -d "$home" ]; then
     home="$(cd "$home" && pwd -P)"
     [ "$home" != / ] && [ "$home" != "$(cd "$HOME" && pwd -P)" ] || die "Choose a dedicated installation folder"
-    for part in .zakera-install app bin bin/zakera state engine engine/run engine/models lessons config.json backups; do
+    for part in .zakera-install app app/.zakera-app bin bin/zakera state engine engine/run engine/models lessons config.json backups; do
       [ ! -L "$home/$part" ] || die "Refusing symbolic link: $home/$part"
     done
     if [ -f "$home/.zakera-install" ]; then
@@ -144,6 +158,8 @@ main() {
     else say "  - connect no agent: none was found"; fi
   fi
   say ""
+  if [ -n "$node_bin" ]; then ZAKERA_HOME="$home" "$node_bin" "$here/lib/install-paths.cjs"; fi
+  if [ "$dry" = 1 ]; then return; fi
   if [ "$yes" = 0 ]; then ask "Continue$terms? [y/N]" || { say "Nothing was changed. (Without a terminal, add --yes.)"; exit 1; }; fi
 
   # 2. What is missing.
@@ -156,6 +172,7 @@ main() {
     [ "$engine" = 0 ] || [ -n "$engine_bin" ] || die "llama-server was not found after 'brew install llama.cpp'"
   fi
 
+  ZAKERA_HOME="$home" "$node_bin" "$here/lib/install-paths.cjs" check
   # 3. The program.
   mkdir -p "$home"; home="$(cd "$home" && pwd -P)"
   model="$home/engine/models/$MODEL_NAME.gguf"
@@ -164,7 +181,7 @@ main() {
   done
   chmod 700 "$home"
   staging="$(mktemp -d "$home/.app.XXXXXXXX")"
-  cp -R "$here/bin" "$here/lib" "$here/exam" "$here/docs" "$here/integrations" "$here/package.json" "$staging/"
+  cp -R "$here/bin" "$here/lib" "$here/exam" "$here/docs" "$here/integrations" "$here/package.json" "$here/uninstall.sh" "$staging/"
   previous=""
   if [ "$legacy" = 1 ]; then
     mkdir -p "$home/backups"
@@ -255,6 +272,7 @@ EOF
   else say "Installed, but the check above found a problem. Word search answers meanwhile."; fi
   say ""
   [ "$command" = zakera ] || { say "Add this to your shell profile:"; say "  export PATH=\"$home/bin:\$PATH\""; say ""; }
+  say "  Preview removal:        $command uninstall --dry-run"
   say "  See it work:            $command demo"
   say "  Write a first lesson:   $command lesson add \"Run the tests before every commit\" --global"
   say "  Approve it:             $command lesson review"

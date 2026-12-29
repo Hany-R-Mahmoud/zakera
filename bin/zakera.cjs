@@ -8,12 +8,15 @@ const USAGE = `zakera <command>
 
   demo                             three searches in sample lessons, to see it work
   connect [agent ...]              add zakera to the agents found on this machine (asks first)
+  uninstall [--dry-run] [--yes] [--purge]   remove locally, keep data unless purge is confirmed
   disconnect [agent ...]           take it out again
 
   lesson add "<rule>"              propose a lesson for the project you are in (--global for all)
+    [--topic <key>] [--supersedes <id>]   propose a replacement; the old rule stays until approval
+  lesson migrate                   preview dated lessons; --apply <id> or --undo <backup-id> asks first
   lesson review                    approve or reject the lessons that wait for you
   lesson list|approve|reject|propose|expire|status
-  search "<query>" [--project p]   search the approved lessons by meaning
+  search "<query>" [--project p]   search approved lessons and labelled proposals
 
   doctor                           check the installation step by step
   status                           engine, index and lesson counts (exit 1 when degraded)
@@ -35,9 +38,11 @@ function doctor() {
   try { cfg = config.settings(); check(true, `settings ${config.short(config.configFile())}`); } catch (error) { check(false, '', String(error.message)); }
   check(fs.existsSync(config.lessonsRoot()), `lessons folder ${config.short(config.lessonsRoot())}`, `lessons folder missing: ${config.short(config.lessonsRoot())}`);
   const agents = require('../lib/connect.cjs').states();
-  const titles = (connected) => agents.filter((agent) => agent.connected === connected).map((agent) => agent.title).join(', ');
   // Not a failure: some people want zakera in one agent only.
-  process.stdout.write(`${titles(true) ? 'ok  ' : 'note'}  agents connected: ${titles(true) || 'none (zakera connect)'}${titles(false) ? `; not connected: ${titles(false)}` : ''}\n`);
+  for (const agent of agents) {
+    if (!agent.connected) process.stdout.write(`note  ${agent.title}: not registered or changed (zakera connect --dry-run)\n`);
+    else check(agent.responds, `${agent.title}: registered, launcher responds, real session untested`, `${agent.title}: registered, launcher failed, real session untested`);
+  }
   if (cfg && cfg.semantic.enabled === false) { process.stdout.write('ok    search by meaning is switched off; word search answers\n'); return failed ? 1 : 0; }
   const model = path.join(config.engineDir(), 'models', `${cfg?.semantic.model}.gguf`);
   check(fs.existsSync(model), `model file ${config.short(model)}`, `model file missing: ${config.short(model)} (run install.sh again)`);
@@ -66,6 +71,7 @@ function main(argv) {
     case 'status': return status();
     case 'doctor': return doctor();
     case 'connect': return require('../lib/connect.cjs').main('add', rest);
+    case 'uninstall': return require('../lib/uninstall.cjs').main(rest);
     case 'disconnect': return require('../lib/connect.cjs').main('remove', rest);
     case 'demo': return require('../lib/exam.cjs').demo();
     case 'rebuild': { const result = require('../lib/semantic.cjs').rebuild(); process.stdout.write(`${JSON.stringify(result)}\n`); return result.status === 'degraded' ? 1 : 0; }

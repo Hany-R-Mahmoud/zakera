@@ -15,7 +15,9 @@ function fixture(t) {
   const env = { HOME: home, ZAKERA_HOME: data, PATH: bin + ':/usr/bin:/bin' };
   const run = (script, ...args) => spawnSync('/bin/sh', [path.join(__dirname, '..', script), ...args],
     { env, encoding: 'utf8', input: '', timeout: 15000 });
-  return { home, bin, data, env, run, install: () => run('install.sh', '--yes', '--no-connect', '--no-engine') };
+  const cli = (args, input = '', extra = {}) => spawnSync(path.join(bin, 'zakera'), args,
+    { env: { HOME: home, PATH: env.PATH, ...extra }, encoding: 'utf8', input, timeout: 15000 });
+  return { home, bin, data, env, run, cli, install: () => run('install.sh', '--yes', '--no-connect', '--no-engine') };
 }
 
 test('shared or linked installation folders stay untouched', (t) => {
@@ -55,7 +57,7 @@ test('install, upgrade and uninstall preserve lessons, backups and unrelated fil
   fs.writeFileSync(path.join(f.data, 'bin/zakera'), '#!/bin/sh\nexec "$node" "' + f.data + '/app/bin/zakera.cjs" "$@"\n');
   ok(f.install());
   assert.equal(fs.readdirSync(path.join(f.data, 'backups')).length, 1);
-  ok(f.run('uninstall.sh'));
+  ok(f.run('uninstall.sh', '--yes'));
   assert.equal(fs.existsSync(path.join(f.data, 'app')), false);
   for (const file of files) assert.equal(fs.readFileSync(path.join(f.data, file), 'utf8'), 'keep');
 });
@@ -73,4 +75,106 @@ test('manual engine respects its socket override and never removes regular files
   fs.writeFileSync(socket, 'keep');
   assert.notEqual(start().status, 0);
   assert.equal(fs.readFileSync(socket, 'utf8'), 'keep');
+});
+
+test('failed managed stop keeps the service, launcher and hooks for retry', (t) => {
+  const f = fixture(t);
+  assert.equal(f.install().status, 0);
+  assert.equal(f.cli(['connect', 'claude', '--yes']).status, 0);
+  const settings = path.join(f.home, '.claude/settings.json');
+  const before = fs.readFileSync(settings, 'utf8');
+  const plist = path.join(f.home, 'Library/LaunchAgents/com.zakera.engine.plist');
+  fs.mkdirSync(path.dirname(plist), { recursive: true });
+  fs.writeFileSync(plist, '<string>' + f.data + '/engine/start.sh</string>');
+  const fake = path.join(f.bin, 'launchctl');
+  fs.writeFileSync(fake, '#!/bin/sh\n[ "$1" = print ] || exit 1\necho "path = $HOME/Library/LaunchAgents/com.zakera.engine.plist"\n', { mode: 0o700 });
+  const result = f.cli(['uninstall', '--yes']);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /stop the managed engine/);
+  assert.equal(fs.readFileSync(settings, 'utf8'), before);
+  assert.ok(fs.existsSync(plist));
+  fs.writeFileSync(fake, '#!/bin/sh\necho "path = $HOME/Library/LaunchAgents/com.zakera.engine.plist"\n');
+  assert.equal(f.cli(['uninstall', '--yes']).status, 0);
+  assert.ok(!fs.existsSync(plist));
+});
+
+test('offline removal preflights old and new settings and leaves a retryable launcher', (t) => {
+  const f = fixture(t);
+  const ok = (r) => assert.equal(r.status, 0, r.stdout + r.stderr);
+  ok(f.run('install.sh', '--help'));
+  ok(f.run('uninstall.sh', '--help'));
+  ok(f.run('install.sh', '--dry-run', '--no-engine'));
+  assert.notEqual(f.run('install.sh', '--yes', '--no-engine', '--model', 'bad').status, 0);
+  assert.ok(!fs.existsSync(f.data));
+  ok(f.install());
+  const env = { CODEX_HOME: path.join(f.home, 'old codex'), CLAUDE_CONFIG_DIR: path.join(f.home, 'old claude') };
+  const settings = path.join(env.CLAUDE_CONFIG_DIR, 'settings.json');
+  fs.mkdirSync(env.CLAUDE_CONFIG_DIR);
+  fs.writeFileSync(settings, '{"model":"private-value"}');
+  const args = ['connect', 'claude', 'codex', 'amp', 'kilo', 'opencode', '--yes'];
+  ok(f.cli(args, '', env));
+  assert.match(f.cli(args, '', env).stdout, /already connected/);
+  assert.doesNotMatch(fs.readFileSync(path.join(f.data, 'state/connections.json'), 'utf8'), /private-value/);
+  const hooks = path.join(env.CODEX_HOME, 'hooks.json');
+  const before = fs.readFileSync(hooks, 'utf8');
+  const local = path.join(f.data, 'app/uninstall.sh');
+  const script = fs.readFileSync(local, 'utf8');
+  ok(spawnSync('/bin/sh', [local, '--dry-run'], { env: { HOME: f.home, PATH: f.env.PATH }, encoding: 'utf8' }));
+  const piped = spawnSync('/bin/sh', ['-s'], { input: script + 'yes\n', env: f.env, encoding: 'utf8', timeout: 3000, detached: true });
+  assert.equal(piped.status, 1, piped.stderr);
+  ok(f.cli(['uninstall', '--help']));
+  assert.notEqual(f.cli(['uninstall', '--yes', '--bad']).status, 0);
+  ok(f.cli(['uninstall', '--dry-run', '--purge']));
+  assert.equal(fs.readFileSync(hooks, 'utf8'), before);
+  for (const name of ['amp/plugins', 'kilo/plugin', 'opencode/plugins']) {
+    const source = fs.readFileSync(path.join(f.home, '.config', name, 'zakera.ts'), 'utf8');
+    assert.ok(source.includes('process.env.ZAKERA_BIN || ' + JSON.stringify(path.join(f.data, 'bin/zakera'))));
+  }
+  assert.match(f.cli(['doctor']).stdout, /Amp: registered, launcher responds, real session untested/);
+  assert.notEqual(f.cli(['doctor'], '', { ZAKERA_BIN: path.join(f.home, 'missing') }).status, 0);
+  const saved = fs.readFileSync(settings, 'utf8');
+  fs.writeFileSync(settings, '{');
+  assert.notEqual(f.cli(['uninstall', '--yes']).status, 0);
+  fs.writeFileSync(settings, saved);
+  fs.chmodSync(settings, 0o400);
+  assert.notEqual(f.cli(['uninstall', '--yes']).status, 0);
+  fs.chmodSync(settings, 0o600);
+  assert.equal(fs.readFileSync(hooks, 'utf8'), before);
+  const log = path.join(f.data, 'state/search.jsonl');
+  fs.writeFileSync(log, 'keep');
+  ok(f.cli(['uninstall', '--yes']));
+  assert.equal(fs.readFileSync(log, 'utf8'), 'keep');
+  assert.deepEqual(JSON.parse(fs.readFileSync(settings)), { model: 'private-value' });
+  assert.deepEqual(JSON.parse(fs.readFileSync(hooks)), {});
+  assert.ok(!fs.existsSync(local));
+});
+
+test('purge needs separate consent and never follows an external lesson path', (t) => {
+  for (const answer of ['no', 'yes']) {
+    const f = fixture(t);
+    assert.equal(f.install().status, 0);
+    const root = path.join(f.home, 'external lessons');
+    fs.mkdirSync(root);
+    fs.writeFileSync(path.join(root, 'keep.md'), 'keep');
+    const file = path.join(f.data, 'config.json');
+    fs.writeFileSync(file, JSON.stringify({ lessons_dir: root }));
+    const preview = f.cli(['uninstall', '--purge', '--dry-run'], '', { ZAKERA_LESSONS: path.join(f.home, 'override') });
+    assert.ok(preview.stdout.includes(root) && preview.stdout.includes('override'));
+    const result = f.cli(['uninstall', '--purge'], 'yes\n' + answer + '\n');
+    assert.equal(result.status === 0, answer === 'yes', result.stderr);
+    assert.equal(fs.existsSync(file), answer === 'no');
+    assert.equal(fs.readFileSync(path.join(root, 'keep.md'), 'utf8'), 'keep');
+  }
+});
+
+test('upgrade and removal refuse lessons inside the managed program even through an alias', (t) => {
+  const f = fixture(t);
+  assert.equal(f.install().status, 0);
+  const alias = path.join(f.home, 'alias');
+  fs.symlinkSync(path.join(f.data, 'app'), alias);
+  fs.writeFileSync(path.join(f.data, 'config.json'), JSON.stringify({ lessons_dir: path.join(alias, 'notes') }));
+  f.env.ZAKERA_LESSONS = path.join(f.home, 'override');
+  assert.match(f.install().stderr, /overlap/);
+  assert.match(f.run('uninstall.sh', '--yes').stderr, /overlap/);
+  assert.ok(fs.existsSync(path.join(f.data, 'bin/zakera')));
 });

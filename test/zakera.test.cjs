@@ -250,9 +250,16 @@ test('a lesson reaches agents only after a person approves it', () => withEngine
   assert.match(f.hook('first-turn', 'opencode', { session_id: 'p2', ...prompt }).stdout, /rollback script/);
   // Seen again: no second file. Rejected: not proposed again.
   assert.equal(JSON.parse(f.run(['lesson', 'add', 'Undo migrations through the rollback script!', '--project', 'shop']).stdout).renewed.length, 1);
-  assert.equal(f.run(['lesson', 'reject', id]).status, 0);
-  assert.equal(JSON.parse(f.run(['lesson', 'add', 'Undo migrations through the rollback script', '--project', 'shop']).stdout).rejected[0].reason, 'previously_rejected');
-  assert.doesNotMatch(f.hook('first-turn', 'opencode', { session_id: 'p3', ...prompt }).stdout, /rollback script/);
+  const file = JSON.parse(added1.stdout).proposed[0].file.replace('~', f.home);
+  const before = readFileSync(file, 'utf8');
+  assert.equal(f.run(['lesson', 'reject', id]).status, 1);
+  assert.equal(readFileSync(file, 'utf8'), before);
+  const opposite = 'Never undo migrations through the rollback script';
+  const other = JSON.parse(f.run(['lesson', 'add', opposite]).stdout).proposed[0];
+  assert.equal(other.similar_to, id);
+  assert.equal(f.run(['lesson', 'reject', other.id]).status, 0);
+  assert.equal(JSON.parse(f.run(['lesson', 'add', opposite]).stdout).rejected[0].reason, 'previously_rejected');
+  assert.match(f.hook('first-turn', 'opencode', { session_id: 'p3', ...prompt }).stdout, /rollback script/);
 }, { session: { lessons_chars: 4500 } }));
 
 test('a lesson added outside any project is refused with a way forward, not filed under an odd name', () => {
@@ -284,6 +291,152 @@ test('the demo shows a real lesson for every question and never touches the less
   assert.match(result.stdout, /Found by meaning/);
   assert.equal(existsSync(f.index), false);
 }));
+
+function decide(f, id, change = '') {
+  return f.inProcess(`
+    const terminal = require(${JSON.stringify(path.join(ROOT, 'lib/terminal.cjs'))});
+    terminal.atTerminal = () => true;
+    terminal.confirmed = (question) => { console.log(question); ${change} return true; };
+    process.exitCode = require(${JSON.stringify(path.join(ROOT, 'lib/lesson-cli.cjs'))}).main(['approve', process.argv[1]]);
+  `, id);
+}
+
+test('only a reviewed rule in its scope can renew, even when filenames or ids collide', () => {
+  const f = fixture({ session: { lessons_chars: 4500 } });
+  try {
+    const add = (rule, scope = []) => JSON.parse(f.run(['lesson', 'add', rule, ...scope]).stdout);
+    const rule = 'Keep backup records for > 30 days';
+    const first = add(rule).proposed[0];
+    assert.equal(decide(f, first.id).status, 0);
+    assert.equal(add(rule.replace('30', '٣٠')).renewed[0].id, first.id);
+    for (const variant of ['Keep backup records for > ٩٠ days', 'Never ' + rule, rule.replace('>', '<'), rule.replace('days', 'hours'), rule + ' on v2.1', rule + ' on v2.2']) {
+      const other = add(variant).proposed[0];
+      assert.notEqual(other.id, first.id);
+      assert.equal(other.similar_to, first.id);
+      if (variant.includes('٩٠')) {
+        const preview = decide(f, other.id, 'return false;');
+        assert.match(preview.stdout, /٩٠ days[\s\S]*Compare with .*30 days/);
+        assert.equal(preview.status, 1);
+      }
+    }
+    const global = add('Keep server logs for 30 days', ['--global']).proposed[0];
+    const file = global.file.replace('~', f.home);
+    const before = readFileSync(file, 'utf8');
+    assert.ok(add('Keep server logs for 30 days').proposed.length);
+    assert.equal(readFileSync(file, 'utf8'), before);
+    const shown = f.hook('session-start', 'claude').stdout;
+    assert.match(shown, /30 days/);
+    assert.doesNotMatch(shown, /٩٠|Never|hours|server logs/);
+  } finally { rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('only one approved revision reaches hooks and search, even with an old index', () => withEngine((f) => {
+  const add = (days, ...args) => JSON.parse(f.run(['lesson', 'add', `Undo backups after ${days} days`, ...args]).stdout);
+  const old = add(30, '--topic', 'ops/backup').proposed[0];
+  assert.equal(decide(f, old.id).status, 0);
+  assert.equal(f.find('undo').hits[0].id, old.id);
+  const edit = days => add(days, '--supersedes', old.id).proposed[0];
+  assert.equal(add(90, '--global', '--supersedes', old.id).rejected[0].reason, 'invalid_predecessor');
+  assert.equal(f.run(['lesson','reject',edit(60).id]).status, 0);
+  const replacement = edit(90), competing = edit(120);
+  const session = () => f.hook('session-start','claude').stdout;
+  assert.match(session(), /30 days/);
+  assert.doesNotMatch(session(), /90 days|60 days/);
+  assert.equal(decide(f, replacement.id).status, 0);
+  assert.equal(decide(f, competing.id).status, 1);
+  assert.match(session(), /90 days/);
+  assert.doesNotMatch(session(), /30 days|120 days/);
+  assert.deepEqual(f.find('undo').hits.filter(h=>h.status==='approved').map(h=>h.id), [replacement.id]);
+  assert.equal(add(30).rejected[0].id, replacement.id);
+  const rows = JSON.parse(f.run(['lesson','list','--status','all','--json']).stdout).lessons;
+  assert.equal(rows.find(r=>r.id===old.id).status, 'superseded');
+  assert.equal(rows.find(r=>r.id===replacement.id).version, 2);
+  writeFileSync(path.join(f.data,'config.json'), '{"semantic":{"enabled":false}}');
+  assert.ok(!f.find('undo').hits.some(h=>h.id===old.id));
+}, {session:{lessons_chars:4500}}));
+
+test('expiry is opt-in at approval, separate from repeat counts and rejection suppression', t => {
+  const f = fixture();
+  t.after(() => rmSync(f.home, {recursive:true,force:true}));
+  const check = f.inProcess(`
+    const assert = require('node:assert/strict');
+    const cli = require(${JSON.stringify(path.join(ROOT,'lib/lesson-cli.cjs'))});
+    const lib = require(${JSON.stringify(path.join(ROOT,'lib/lessons.cjs'))});
+    const fs = require('node:fs');
+    const item = {project:'shop',rule:'Keep backups for thirty days'};
+    const id = cli.proposeOne(item,'2025-01-01').proposed.id;
+    cli.setStatus(id,'approved','2025-01-01');
+    const permanent = lib.readLessons()[0].meta;
+    assert.equal(permanent.expires,undefined);
+    assert.equal(lib.effectiveStatus(permanent,'2025-07-01'),'approved');
+    const configure = expiry_days => fs.writeFileSync(process.env.ZAKERA_HOME+'/config.json', JSON.stringify({lesson:{expiry_days}}));
+    for (const invalid of [0,-1,1.5,'30']) { configure(invalid); assert.throws(()=>cli.status(),/expiry_days/); }
+    configure(7);
+    const other = {...item,rule:'Keep receipts for a week'};
+    const next = cli.proposeOne(other,'2025-02-01').proposed.id;
+    cli.setStatus(next,'approved','2025-02-10');
+    cli.proposeOne(other,'2025-02-16');
+    const timed = lib.readLessons().find(l=>l.meta.id===next).meta;
+    assert.equal(timed.expires,'2025-02-17');
+    assert.equal(lib.effectiveStatus(timed,'2025-02-18'),'expired');
+    const rejected = {...item,rule:'Reject all claims on Monday'};
+    cli.setStatus(cli.proposeOne(rejected,'2025-01-01').proposed.id,'rejected','2025-01-01');
+    assert.equal(cli.proposeOne(rejected,'2025-06-30').rejected,'previously_rejected');
+    assert.ok(cli.proposeOne(rejected,'2025-07-01').proposed);
+  `);
+  assert.equal(check.status,0,check.stderr);
+});
+
+test('stale decisions fail and approval starts a fresh window for an old proposal', () => {
+  const f = fixture({ semantic: { enabled: false }, session: { lessons_chars: 4500 } });
+  try {
+    const front = 'expires: 2000-01-01\n';
+    const file = f.lesson('old', 'Verify inventory before dispatch', { status: 'proposed', front });
+    const counts = () => JSON.parse(f.run(['lesson', 'status']).stdout).counts;
+    assert.equal(counts().expired, 1);
+    assert.match(f.run(['lesson', 'list', '--status', 'expired']).stdout, /L-old/);
+    assert.equal(f.find('inventory').hits.length, 0);
+    const stale = decide(f, 'L-old', `require('node:fs').appendFileSync(${JSON.stringify(file)}, 'changed');`);
+    assert.equal(stale.status, 1, stale.stderr);
+    assert.match(stale.stderr, /review it again/);
+    const approved = decide(f, 'L-old');
+    assert.equal(approved.status, 0, approved.stderr);
+    assert.match(approved.stdout, /global.*2000-01-01/);
+    assert.equal(counts().approved, 1);
+    assert.equal(f.find('inventory').hits[0].status, 'approved');
+    assert.match(f.hook('session-start', 'claude').stdout, /inventory/);
+    f.lesson('old', 'Verify inventory before dispatch', { front });
+    assert.equal(f.run(['lesson', 'add', 'Verify inventory before dispatch', '--global']).status, 0);
+    assert.equal(counts().proposed, 1);
+    assert.doesNotMatch(f.hook('session-start', 'claude').stdout, /inventory/);
+  } finally { rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('manual, stdin and file proposals redact before naming or reporting', () => {
+  const f = fixture();
+  try {
+    const secret = JSON.stringify({ password: 'FakeCanary one "FakeTail" two', token: 'FakeToken' });
+    const item = { project: 'shop', rule: 'Rotate credentials ' + secret, source: secret, root_cause: secret,
+      what_happened: secret, evidence: secret, error_signature: secret };
+    const payload = JSON.stringify({ lessons: [item, { ...item, rule: 'Broken password="FakeCanary' }] });
+    const input = path.join(f.home, 'input.json');
+    writeFileSync(input, payload);
+    const results = [f.run(['lesson', 'add', 'Check credentials ' + secret, '--cause', secret]),
+      f.run(['lesson', 'propose', '--stdin'], payload), f.run(['lesson', 'propose', '--file', input])];
+    for (const result of results) {
+      assert.equal(result.status, 0, result.stderr);
+      assert.doesNotMatch(result.stdout + result.stderr, /Fake/i);
+    }
+    assert.match(results[1].stdout, /remove_unsafe_secret/);
+    const dir = path.join(f.lessons, 'shop');
+    assert.equal(readdirSync(dir).length, 2);
+    for (const name of readdirSync(dir)) {
+      const saved = readFileSync(path.join(dir, name), 'utf8');
+      assert.doesNotMatch(name + saved, /Fake/i);
+      assert.match(saved, /\[REDACTED\]/);
+    }
+  } finally { rmSync(f.home, { recursive: true, force: true }); }
+});
 
 test('reviewing lessons needs a terminal, and says so when nothing waits', () => {
   const f = fixture();

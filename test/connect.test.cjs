@@ -130,6 +130,44 @@ test('only the named agents are changed, and unknown names are refused', () => {
   } finally { f.done(); }
 });
 
+test('disconnect matches the launcher, event and runtime and preserves adjacent commands without a registry', () => {
+  const file = '.claude/settings.json';
+  const f = fixture({ [file]: '{}' });
+  try {
+    assert.equal(f.run('connect', 'claude', '--yes').status, 0);
+    rmSync(f.file('.zakera/state/connections.json'));
+    const settings = JSON.parse(f.text(file));
+    const group = settings.hooks.SessionStart[0];
+    const owned = group.hooks[0];
+    const neighbors = [
+      { command: 'my-zakera hook session-start --runtime=claude' },
+      { command: '/elsewhere/zakera hook session-start --runtime=claude' },
+      { command: owned.command + ' && echo mine' },
+      { command: owned.command.replace('--runtime=claude', '--runtime=codex') },
+      { command: owned.command.replace('session-start', 'tool-failure') },
+    ];
+    group.hooks.push(...neighbors);
+    settings.hooks.Stop = [{ hooks: [owned] }];
+    writeFileSync(f.file(file), json(settings));
+    assert.equal(f.run('disconnect', '--yes').status, 0);
+    assert.deepEqual(JSON.parse(f.text(file)).hooks, { SessionStart: [{ hooks: neighbors }], Stop: [{ hooks: [owned] }] });
+  } finally { f.done(); }
+});
+
+test('a changed plugin blocks removal without editing other agent files', () => {
+  const f = fixture(EVERYONE);
+  try {
+    assert.equal(f.run('connect', 'amp', 'claude', '--yes').status, 0);
+    const file = WRITTEN[2];
+    const edited = f.text(file) + '// local change\n';
+    writeFileSync(f.file(file), edited);
+    const before = f.text('.claude/settings.json');
+    assert.notEqual(f.run('disconnect', '--yes').status, 0);
+    assert.equal(f.text(file), edited);
+    assert.equal(f.text('.claude/settings.json'), before);
+  } finally { f.done(); }
+});
+
 test('every agent has its manual section, and the files an agent gets match what the section says', () => {
   const f = fixture();
   try {
