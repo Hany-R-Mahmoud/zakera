@@ -32,6 +32,19 @@ The release installer supports macOS and Linux. Windows can run the command-line
 A small embedding model on your Mac compares what you ask with what the lessons say. When the model is asleep,
 slow or switched off, the same commands answer by matching words. An agent waits about three seconds at most.
 
+The picture shows the zero-threshold exam. With the default search threshold of 0.43, the model found
+23 of 24 Egyptian Arabic targets and 24 of 24 English targets among the first three. It returned a lesson
+for 3 of 24 unrelated requests and 3 of 9 close distractors. [Development results](sprints/results/05-final.md)
+include the word-only fallback and threshold simulation.
+
+Use `zakera search "rollback" --explain --json` for the scope, version, match type, rank reason and ID.
+Pinning affects session order. Search prioritizes exact errors, then meaning, then words. Explicitly
+conflicting numbers, time units and environments can exclude a result. With a positive threshold,
+semantic matches more than 0.10 below the leading ordinary semantic match are omitted.
+At the default threshold, if the strongest semantic match scores below 0.53 and the lesson has
+no description of what happened, it needs a matching search term. Otherwise Zakera withholds
+the semantic results. This can hide a useful short rule phrased in a different language.
+
 ## When an agent gets a lesson
 
 <picture>
@@ -290,8 +303,9 @@ Add `--json` for one non-interactive response. Read `status` for the operation a
   or direct edits. Remove sensitive text before adding or approving a lesson.
 - After 15 idle minutes the model sleeps and needs a second or two to wake, so the first answer after a long pause
   may come from word search.
-- In the bundled exam, 1 of 24 unrelated requests still gets a lesson, and 20 of the 24 Egyptian Arabic questions pass the
-  stricter cut-off for lessons added unasked. The 24 are for a search you run yourself.
+- The bundled exam found 24 of 24 Egyptian Arabic targets at zero threshold. Simulating the automatic
+  threshold of 0.46 kept 20 of 24 targets and returned a lesson for 1 of 24 unrelated requests.
+  Session budgets and previously shown lessons also affect what reaches an agent.
 - Agents with a single hook get the memory once per session. If such an agent compacts its conversation, the memory
   may be gone until the next session.
 

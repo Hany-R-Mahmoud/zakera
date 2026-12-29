@@ -469,6 +469,58 @@ test('the Arabic word search ignores vowel marks and never matches inside a long
   } finally { rmSync(f.home, { recursive: true, force: true }); }
 });
 
+test('a weak bare match needs support, without hiding exact errors or changing the raw exam', () => {
+  const f = fixture();
+  try {
+    f.lesson('audit', 'Keep audit logs for ninety days.', { what: '-', extra: '\n## Error signature\nAudit write failed at commit\n' });
+    f.lesson('other', 'Rotate certificates before expiry.', { project: 'other' });
+    const check = f.inProcess(`
+      const assert = require('node:assert/strict');
+      const semantic = require(${JSON.stringify(path.join(ROOT,'lib/semantic.cjs'))});
+      const { search } = require(${JSON.stringify(path.join(ROOT,'lib/search.cjs'))});
+      let score = 0.48;
+      semantic.meaningScores = (_, docs) => ({ state: 'ok', scores: new Map(docs.map(d => [d.file, d.project === 'other' ? 0.9 : score])) });
+      const find = (q, options) => search(q, { project: 'shop', ...options }).hits.map(h => h.id);
+      const question = 'بنحتفظ بالنسخ الاحتياطية قد إيه؟';
+      assert.deepEqual(find(question), []);
+      assert.deepEqual(find(question, { minScore: 0 }), ['L-audit']);
+      assert.deepEqual(find('audit retention'), ['L-audit']);
+      assert.deepEqual(find('Audit write failed at commit'), ['L-audit']);
+      score = 0.54;
+      assert.deepEqual(find('بنحتفظ بسجلات التدقيق قد إيه؟'), ['L-audit']);
+      score = 0.48;
+      const fs = require('node:fs');
+      const file = process.argv[1];
+      fs.writeFileSync(file, fs.readFileSync(file,'utf8').replace('## What happened\\n-', '## What happened\\nOld reports were missing.'));
+      assert.deepEqual(find('Where did historic reports go?'), ['L-audit']);
+    `, path.join(f.lessons, 'global', 'audit.md'));
+    assert.equal(check.status, 0, check.stderr);
+  } finally { rmSync(f.home, { recursive:true, force:true }); }
+});
+
+test('mixed requests retain negatives, identifiers and exact constraints without changing displayed text', () => {
+  const words = require('../lib/words.cjs');
+  assert.equal(words.fold('إعدادات رجّع ٣٠'), 'اعدادات رجع 30');
+  for (const term of ['مش','بلاش','ما']) assert.ok(words.termsFor(term + ' تعملش rollback').includes(term));
+  assert.deepEqual(words.termsFor('عايز أعمل rollback للـmigration').slice(-2), ['rollback','migration']);
+  assert.ok(words.termsFor('والملف/pkg-name').includes('والملف/pkg-name'));
+  const f = fixture({ semantic: { enabled:false } });
+  try {
+    f.lesson('right','انتظر 30 ثانية في بيئة الإنتاج', { front:'version: 2\npinned: true\n' });
+    f.lesson('wrong','انتظر 90 ثانية في بيئة الإنتاج');
+    f.lesson('minutes','انتظر 30 دقيقة في بيئة الإنتاج');
+    f.lesson('testing','انتظر 30 ثانية في بيئة الاختبار');
+    const result = f.find('انتظر ٣٠ ثانية في بيئة الإنتاج', ['--explain']);
+    assert.deepEqual(f.names(result), ['right']);
+    assert.match(result.hits[0].snippet, /30 ثانية/);
+    assert.equal(result.hits[0].explanation.version, 2);
+    assert.equal(result.hits[0].explanation.match, 'words');
+    f.lesson('rollback','Run rollback before the migration');
+    assert.deepEqual(f.names(f.find('عايز أعمل rollback للـmigration')), ['rollback']);
+    assert.deepEqual(f.names(f.find('الـmigration نجحت امبارح')), []);
+  } finally { rmSync(f.home, { recursive:true, force:true }); }
+});
+
 test('a lesson file with a byte-order mark or Windows line ends is read, and the same rule gets one id', () => {
   const lib = require(path.join(ROOT, 'lib/lessons.cjs'));
   const parsed = lib.parseFrontmatter('\uFEFF---\r\ntype: lesson\r\nstatus: approved\r\n---\r\n# Rule\r\n');
@@ -547,6 +599,19 @@ test('status tells a switched-off search from a broken setting, and rebuild keep
     assert.equal(existsSync(f.index), true);
     assert.deepEqual(JSON.parse(f.run(['status']).stdout).reason_codes, ['engine_down']);
   });
+});
+
+test('an exam with a missing required group or target cannot pass', () => {
+  const f = fixture();
+  try {
+    const file = path.join(f.home,'sample.json');
+    for (const items of [[], [{ set:'questions', lesson:'missing', q:'undo' }]]) {
+      writeFileSync(file, JSON.stringify({ pass:{questions:0.9}, items }));
+      const run = f.run(['exam',file]);
+      assert.equal(run.status,2);
+      assert.equal(JSON.parse(run.stdout).status,'invalid_sample');
+    }
+  } finally { rmSync(f.home, {recursive:true,force:true}); }
 });
 
 test('the exam refuses a cut-off that blocks the automatic answers', () => withEngine((f) => {

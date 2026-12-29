@@ -28,7 +28,7 @@ Management
   lesson migrate                   preview dated lessons; --apply <id> or --undo <backup-id> asks first
   lesson review                    approve or reject the lessons that wait for you
   lesson list|approve|reject|propose|expire|status
-  search "<query>" [--project p]   search approved lessons and labelled proposals
+  search "<query>" [--project p] [--explain]   search approved lessons and labelled proposals
 
 Diagnostics
   doctor                           check the installation step by step
