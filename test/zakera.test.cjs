@@ -177,7 +177,7 @@ test('the first message gets approved lessons that match it, once, as whole entr
 test('a lesson shown at session start is not sent again, and a matching one further down the list is', () => withEngine((f) => {
   for (let n = 0; n < 11; n += 1) f.lesson(`a-undo-${String(n).padStart(2, '0')}`, `Undo step ${n} with care.`);
   f.lesson('z-undo-hidden', 'Undo the hidden way.', { front: 'confidence: 0.1\n' });
-  const start = added(f.hook('session-start', 'claude'));
+  const start = added(f.hook('session-start', 'claude', { session_id: 's2' }));
   assert.match(start, /Undo step 0 with care/);
   assert.match(start, /by name; search for the full text\] z-undo-hidden/);
   const text = added(f.hook('user-prompt-submit', 'claude', { session_id: 's2', prompt: 'undo it' }));
@@ -224,6 +224,57 @@ test('an agent that gives up before the answer gets the memory with its next mes
   await new Promise((resolve) => slow.once('exit', resolve));
   assert.deepEqual(existsSync(path.join(f.data, 'state/first-turn')) ? readdirSync(path.join(f.data, 'state/first-turn')) : [], []);
 }, { delay: 1500, semantic: { timeout_ms: 3000 } }));
+
+test('adaptive turns retry after silence, isolate projects and reset after compaction', () => withEngine(f => {
+  const call = (prompt, extra = {}) => f.hook('user-prompt-submit', 'claude', { session_id:'private-token', prompt, ...extra }).stdout;
+  const other = path.join(f.home,'other');
+  mkdirSync(path.join(other,'.git'), {recursive:true});
+  const file = f.lesson('undo','Undo only the last commit.');
+  assert.equal(call('أهلًا!'), '');
+  assert.equal(call('colour'), '');
+  assert.match(call('undo it'), /Undo only/);
+  assert.equal(call('رجّع'), '');
+  assert.match(call('undo it',{cwd:other}), /Undo only/);
+  assert.match(call('undo it',{session_id:null}), /Undo only/);
+  assert.match(call('undo it',{session_id:null}), /Undo only/);
+  f.hook('session-start','claude',{session_id:'private-token',source:'compact'});
+  assert.match(call('undo it'), /Undo only/);
+  writeFileSync(file, readFileSync(file,'utf8').replace('Undo only','Undo carefully'));
+  assert.match(call('undo it'), /Undo carefully/);
+  assert.equal(call('undo it'), '');
+  const dir = path.join(f.data,'state/first-turn');
+  for (const name of readdirSync(dir)) assert.doesNotMatch(name + readFileSync(path.join(dir,name),'utf8'), /private-token|undo|carefully|shop|رجّع/i);
+}, { lookup:{ adaptive:true } }));
+
+test('combined adaptive turns send startup once and retry a timed-out search', async () => {
+  const f = fixture({ lookup:{adaptive:true}, semantic:{timeout_ms:100}, session:{lessons_chars:4500,lessons_max:1} });
+  const slow = await engine(f.home, 400);
+  try {
+    f.lesson('a-start','Keep secrets private.');
+    f.lesson('z-undo','Revert the latest commit.');
+    const turn = prompt => f.hook('first-turn','qwen',{session_id:'single',prompt}).stdout;
+    assert.match(turn('hello'), /Keep secrets private/);
+    assert.equal(turn('رجّع'), '');
+    writeFileSync(path.join(f.data,'config.json'), JSON.stringify({lookup:{adaptive:true},semantic:{timeout_ms:2000}}));
+    const reply = turn('رجّع');
+    assert.match(reply,/Revert the latest commit/);
+    assert.doesNotMatch(reply,/Keep secrets private/);
+    assert.equal(turn('undo'), '');
+    assert.match(f.run(['recall','undo']).stdout,/Revert the latest commit/);
+  } finally { slow.stop(); rmSync(f.home,{recursive:true,force:true}); }
+});
+
+test('disabled lookup wins over adaptive and a clipped start does not suppress a full match', () => {
+  const f = fixture({ semantic:{enabled:false}, session:{lessons_chars:4500,total_chars:60}, lookup:{adaptive:true} });
+  try {
+    f.lesson('stock','Verify warehouse inventory.');
+    const payload = { session_id:'clip',prompt:'warehouse inventory' };
+    assert.ok(added(f.hook('session-start','claude',payload)).length <= 60);
+    assert.match(f.hook('user-prompt-submit','claude',payload).stdout,/Verify warehouse/);
+    writeFileSync(path.join(f.data,'config.json'),JSON.stringify({ lookup:{first_prompt:false,adaptive:true} }));
+    assert.equal(f.hook('user-prompt-submit','claude',{...payload,session_id:'disabled'}).stdout,'');
+  } finally { rmSync(f.home,{recursive:true,force:true}); }
+});
 
 test('a failed tool call brings the approved lesson whose error line matches, and only that', () => withEngine((f) => {
   f.lesson('build', 'Check the build target.', { extra: '\n## Error signature\nerror TS2550: Property findLast does not exist\n' });

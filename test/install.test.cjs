@@ -47,7 +47,7 @@ test('install, upgrade and uninstall preserve lessons, backups and unrelated fil
   assert.match(f.install().stderr, /unmarked app/);
   assert.match(f.run('uninstall.sh').stderr, /unmarked app/);
   fs.writeFileSync(appMarker, '');
-  const files = ['lessons/global/keep.md', 'bin/other', 'state/other', 'engine/other', 'app.new/keep'];
+  const files = ['lessons/global/keep.md', 'bin/other', 'state/other', 'engine/other', 'app.new/keep', 'state/first-turn/keep', 'state/first-turn/zakera-v1-' + 'a'.repeat(64) + '.json'];
   for (const file of files) {
     fs.mkdirSync(path.dirname(path.join(f.data, file)), { recursive: true });
     fs.writeFileSync(path.join(f.data, file), 'keep');
@@ -57,7 +57,10 @@ test('install, upgrade and uninstall preserve lessons, backups and unrelated fil
   fs.writeFileSync(path.join(f.data, 'bin/zakera'), '#!/bin/sh\nexec "$node" "' + f.data + '/app/bin/zakera.cjs" "$@"\n');
   ok(f.install());
   assert.equal(fs.readdirSync(path.join(f.data, 'backups')).length, 1);
+  ok(f.cli(['hook','session-start','--runtime=claude'], JSON.stringify({ session_id:'install-test', cwd:f.home })));
+  assert.equal(fs.readdirSync(path.join(f.data,'state/first-turn')).length, 3);
   ok(f.run('uninstall.sh', '--yes'));
+  assert.equal(fs.readdirSync(path.join(f.data,'state/first-turn')).length, 2);
   assert.equal(fs.existsSync(path.join(f.data, 'app')), false);
   for (const file of files) assert.equal(fs.readFileSync(path.join(f.data, file), 'utf8'), 'keep');
 });

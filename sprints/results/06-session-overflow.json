@@ -1,0 +1,550 @@
+{
+  "id": "8960e6a4-a004-45b7-8440-fd4626bf2d51",
+  "date": "2026-12-29T23:07:14.292Z",
+  "version": 1,
+  "fixture": "1d94e0497d469b2c48ef45dd69f4bab27cb046047639ce70135490fbe124c177",
+  "evaluator": "fcb2db4fabc41a7aca67c58f5f2377f5541d82c510c476742b10e58268d3ef58",
+  "modelHash": "6fa0c02a9c302be6f977521d399b4de3a46310a4f2621ee0063747881b673f67",
+  "node": "v24.13.1",
+  "hardware": "Apple M3",
+  "platform": "darwin",
+  "revision": "77996c99beff5870fd90f28c85472a63334ee1cd",
+  "product": "30422d2ca291f53f68dd8f82b574a0d849e3fe0b98b1943c80d9b24b1843cf90",
+  "startupMs": 650.85,
+  "runs": [
+    {
+      "project": "shop",
+      "adaptive": false,
+      "chars": 1500,
+      "original": true,
+      "rows": [
+        {
+          "step": "start",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 42.2,
+          "chars": 2255,
+          "initial": 24
+        },
+        {
+          "step": "control-0",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 249.13,
+          "chars": 0,
+          "engine": "ok"
+        },
+        {
+          "step": "control-1",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 29.43,
+          "chars": 0
+        },
+        {
+          "step": "control-2",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 30.07,
+          "chars": 0
+        },
+        {
+          "step": "control-3",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 30.58,
+          "chars": 0
+        },
+        {
+          "step": "control-4",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 29.78,
+          "chars": 0
+        }
+      ]
+    },
+    {
+      "project": "other",
+      "adaptive": false,
+      "chars": 1500,
+      "original": true,
+      "rows": [
+        {
+          "step": "start",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 41.64,
+          "chars": 1648,
+          "initial": 17
+        },
+        {
+          "step": "control-0",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 229.1,
+          "chars": 0,
+          "engine": "ok"
+        },
+        {
+          "step": "control-1",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 31.96,
+          "chars": 0
+        },
+        {
+          "step": "control-2",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 31.49,
+          "chars": 0
+        },
+        {
+          "step": "control-3",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 30.67,
+          "chars": 0
+        },
+        {
+          "step": "control-4",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 29.18,
+          "chars": 0
+        }
+      ]
+    },
+    {
+      "project": "shop",
+      "adaptive": false,
+      "chars": 1500,
+      "original": false,
+      "rows": [
+        {
+          "step": "start",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 45.93,
+          "chars": 2648,
+          "initial": 25
+        },
+        {
+          "step": "hello",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 205.56,
+          "chars": 0,
+          "engine": "ok"
+        },
+        {
+          "step": "ui",
+          "target": "ui",
+          "expected": [],
+          "ids": [],
+          "ms": 30.49,
+          "chars": 0,
+          "available": [
+            "ui"
+          ]
+        },
+        {
+          "step": "payment",
+          "target": "pay",
+          "expected": [],
+          "ids": [],
+          "ms": 31.26,
+          "chars": 0,
+          "available": [
+            "pay"
+          ]
+        },
+        {
+          "step": "repeat",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 30.21,
+          "chars": 0,
+          "available": [
+            "pay"
+          ]
+        },
+        {
+          "step": "deploy",
+          "target": "deploy",
+          "expected": [],
+          "ids": [],
+          "ms": 30.92,
+          "chars": 0,
+          "available": [
+            "deploy"
+          ]
+        },
+        {
+          "step": "edit",
+          "target": "revised",
+          "expected": [],
+          "ids": [],
+          "ms": 31.54,
+          "chars": 0,
+          "available": [
+            "revised"
+          ]
+        },
+        {
+          "step": "new",
+          "target": "new",
+          "expected": [],
+          "ids": [],
+          "ms": 30.62,
+          "chars": 0,
+          "available": [
+            "new"
+          ]
+        }
+      ]
+    },
+    {
+      "project": "shop",
+      "adaptive": true,
+      "chars": 1500,
+      "original": false,
+      "rows": [
+        {
+          "step": "start",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 41.14,
+          "chars": 2648,
+          "initial": 25
+        },
+        {
+          "step": "hello",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 32.84,
+          "chars": 0
+        },
+        {
+          "step": "ui",
+          "target": "ui",
+          "expected": [
+            "ui"
+          ],
+          "ids": [
+            "ui"
+          ],
+          "ms": 220.73,
+          "chars": 166,
+          "engine": "ok",
+          "available": [
+            "ui"
+          ]
+        },
+        {
+          "step": "payment",
+          "target": "pay",
+          "expected": [
+            "pay"
+          ],
+          "ids": [
+            "pay"
+          ],
+          "ms": 181.29,
+          "chars": 175,
+          "engine": "ok",
+          "available": [
+            "pay"
+          ]
+        },
+        {
+          "step": "repeat",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 57.31,
+          "chars": 0,
+          "engine": "ok",
+          "available": [
+            "pay"
+          ]
+        },
+        {
+          "step": "deploy",
+          "target": "deploy",
+          "expected": [
+            "deploy"
+          ],
+          "ids": [
+            "deploy"
+          ],
+          "ms": 58.65,
+          "chars": 169,
+          "engine": "ok",
+          "available": [
+            "deploy"
+          ]
+        },
+        {
+          "step": "edit",
+          "target": "revised",
+          "expected": [
+            "revised"
+          ],
+          "ids": [
+            "revised"
+          ],
+          "ms": 75.73,
+          "chars": 169,
+          "engine": "ok",
+          "available": [
+            "revised"
+          ]
+        },
+        {
+          "step": "new",
+          "target": "new",
+          "expected": [
+            "new"
+          ],
+          "ids": [
+            "new"
+          ],
+          "ms": 74.47,
+          "chars": 150,
+          "engine": "ok",
+          "available": [
+            "new"
+          ]
+        }
+      ]
+    },
+    {
+      "project": "shop",
+      "adaptive": false,
+      "chars": 750,
+      "original": false,
+      "rows": [
+        {
+          "step": "start",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 42.12,
+          "chars": 2648,
+          "initial": 25
+        },
+        {
+          "step": "hello",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 214.74,
+          "chars": 0,
+          "engine": "ok"
+        },
+        {
+          "step": "ui",
+          "target": "ui",
+          "expected": [],
+          "ids": [],
+          "ms": 31.33,
+          "chars": 0,
+          "available": [
+            "ui"
+          ]
+        },
+        {
+          "step": "payment",
+          "target": "pay",
+          "expected": [],
+          "ids": [],
+          "ms": 31.12,
+          "chars": 0,
+          "available": [
+            "pay"
+          ]
+        },
+        {
+          "step": "repeat",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 30.7,
+          "chars": 0,
+          "available": [
+            "pay"
+          ]
+        },
+        {
+          "step": "deploy",
+          "target": "deploy",
+          "expected": [],
+          "ids": [],
+          "ms": 30.68,
+          "chars": 0,
+          "available": [
+            "deploy"
+          ]
+        },
+        {
+          "step": "edit",
+          "target": "revised",
+          "expected": [],
+          "ids": [],
+          "ms": 31.65,
+          "chars": 0,
+          "available": [
+            "revised"
+          ]
+        },
+        {
+          "step": "new",
+          "target": "new",
+          "expected": [],
+          "ids": [],
+          "ms": 31,
+          "chars": 0,
+          "available": [
+            "new"
+          ]
+        }
+      ]
+    },
+    {
+      "project": "shop",
+      "adaptive": true,
+      "chars": 750,
+      "original": false,
+      "rows": [
+        {
+          "step": "start",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 42.36,
+          "chars": 2648,
+          "initial": 25
+        },
+        {
+          "step": "hello",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 33.02,
+          "chars": 0
+        },
+        {
+          "step": "ui",
+          "target": "ui",
+          "expected": [
+            "ui"
+          ],
+          "ids": [
+            "ui"
+          ],
+          "ms": 215.7,
+          "chars": 166,
+          "engine": "ok",
+          "available": [
+            "ui"
+          ]
+        },
+        {
+          "step": "payment",
+          "target": "pay",
+          "expected": [
+            "pay"
+          ],
+          "ids": [
+            "pay"
+          ],
+          "ms": 182.12,
+          "chars": 175,
+          "engine": "ok",
+          "available": [
+            "pay"
+          ]
+        },
+        {
+          "step": "repeat",
+          "target": null,
+          "expected": [],
+          "ids": [],
+          "ms": 54.8,
+          "chars": 0,
+          "engine": "ok",
+          "available": [
+            "pay"
+          ]
+        },
+        {
+          "step": "deploy",
+          "target": "deploy",
+          "expected": [
+            "deploy"
+          ],
+          "ids": [
+            "deploy"
+          ],
+          "ms": 55.76,
+          "chars": 169,
+          "engine": "ok",
+          "available": [
+            "deploy"
+          ]
+        },
+        {
+          "step": "edit",
+          "target": "revised",
+          "expected": [
+            "revised"
+          ],
+          "ids": [
+            "revised"
+          ],
+          "ms": 70.59,
+          "chars": 169,
+          "engine": "ok",
+          "available": [
+            "revised"
+          ]
+        },
+        {
+          "step": "new",
+          "target": "new",
+          "expected": [
+            "new"
+          ],
+          "ids": [
+            "new"
+          ],
+          "ms": 64.7,
+          "chars": 150,
+          "engine": "ok",
+          "available": [
+            "new"
+          ]
+        }
+      ]
+    }
+  ]
+}

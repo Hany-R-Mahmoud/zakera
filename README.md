@@ -52,7 +52,12 @@ the semantic results. This can hide a useful short rule phrased in a different l
   <img alt="When a session starts: the lessons of this project, then the ones for all projects. With your first message: the lessons that match it by meaning. When a tool call fails: the lesson that recorded that exact error line." src="docs/images/moments-light.svg">
 </picture>
 
-It costs little: about 1,500 tokens at the start of a session at most, and about 400 for the first message.
+The default budgets are 6,000 characters at startup and 1,500 for up to three matches per request.
+By default Zakera searches on the first message. To search again when the topic changes, set
+`lookup.adaptive` to `true` in your config. A greeting can then be followed by a real question.
+Only newly matched rules are added, including a new version approved during the session.
+Set it back to `false` for first-message lookup. Setting `lookup.first_prompt` to `false` disables both.
+Use `zakera recall "topic"` for an explicit lookup or `zakera show ID` for details.
 Cursor and Command Code get the first moment only, and the third is for Claude Code
 ([details per agent](docs/agents.md)).
 
@@ -272,7 +277,7 @@ Add `--json` for one non-interactive response. Read `status` for the operation a
   "lessons_dir": "~/notes/lessons",
   "project_aliases": { "shop-frontend": "shop" },
   "session": { "total_chars": 6000, "invite": true },
-  "lookup": { "first_prompt": true, "tool_failure": true, "max_hits": 3 },
+  "lookup": { "first_prompt": true, "adaptive": false, "tool_failure": true, "max_hits": 3, "chars": 1500 },
   "semantic": { "enabled": true, "min_score_auto": 0.46 }
 }
 ```
