@@ -6,7 +6,19 @@ const path = require('node:path');
 
 const USAGE = `zakera <command>
 
+Daily use
+  remember "<rule>" [--approve]    propose, optionally review in a terminal
+  recall "<query>" | list [--status approved] | review
+  show|history <id> | edit <id> "<new rule>"
+  Use --project <name> or --global for scope, --json for non-interactive output
   demo                             three searches in sample lessons, to see it work
+
+Management
+  lesson pin|unpin|archive|restore <id>
+  lesson revert <id> --version <n>
+  forget <id> | lesson purge <id>  move to trash or permanently erase a trashed version
+  export|import <directory>        transfer one scope as proposals
+  backup | restore <backup-id>     save or restore all local lessons
   connect [agent ...]              add zakera to the agents found on this machine (asks first)
   uninstall [--dry-run] [--yes] [--purge]   remove locally, keep data unless purge is confirmed
   disconnect [agent ...]           take it out again
@@ -18,6 +30,7 @@ const USAGE = `zakera <command>
   lesson list|approve|reject|propose|expire|status
   search "<query>" [--project p]   search approved lessons and labelled proposals
 
+Diagnostics
   doctor                           check the installation step by step
   status                           engine, index and lesson counts (exit 1 when degraded)
   rebuild                          drop the vector index and embed every lesson again
@@ -64,6 +77,10 @@ function status() {
 function main(argv) {
   const [command, ...rest] = argv;
   switch (command) {
+    case 'remember': case 'recall': case 'list': case 'review':
+    case 'show': case 'history': case 'edit': case 'forget':
+    case 'export': case 'import': case 'backup': case 'restore':
+      return require('../lib/manage.cjs').main(argv);
     case 'hook': return require('../lib/agents.cjs').main(rest);
     case 'search': return require('../lib/search.cjs').main(rest);
     case 'lesson': return require('../lib/lesson-cli.cjs').main(rest);

@@ -210,6 +210,46 @@ You need about 350 MB of disk.
 
 `zakera help` lists the rest.
 
+### Manage memory
+
+Use the current project, `--project shop` for one project or `--global` for shared lessons. By default, `list` and `review` include shared lessons. For an individual shared lesson, pass `--global`. Search with `recall` includes approved shared lessons even with an explicit project. The older `lesson list` still defaults to proposals.
+
+```sh
+zakera remember "Store prices in cents" --project shop --approve
+zakera review --project shop
+zakera recall "prices" --project shop
+zakera list --project shop --status approved --json
+zakera show ID --project shop
+zakera edit ID "Store prices in whole cents" --project shop
+zakera history ID --project shop
+zakera lesson revert CURRENT_ID --version 1 --project shop
+```
+
+Replace ID with the exact ID from the list. The short commands `show`, `edit` and `history` also work after `lesson`. Edits and reversions propose a new version. Only approval replaces the active one. Without a terminal, `--approve` leaves a new rule pending. Review the redacted preview before typing yes. Approved lessons can reach your agent provider in context.
+
+Use `lesson pin ID` or `lesson unpin ID` to change session priority within a scope. Hide a lesson with `lesson archive ID`. After confirmation, `forget ID` moves an active or archived lesson to trash. Use `list --status deleted` to see trash. One confirmed `lesson restore ID` returns a trashed lesson to the archive. A separate confirmation restores an eligible archived lesson to active use. A competing active topic or past deadline blocks activation.
+
+Only `lesson purge ID` permanently removes a trashed version after confirmation. Earlier versions stay inactive. The derived index is discarded. Exports, backups and context already sent to agents can still contain the rule.
+
+### Transfer and recovery
+
+Use `zakera export ./rules --project shop` with a new directory. Each Markdown file carries the redacted rule, kind, ID and version information. Rejected and trashed lessons, evidence, settings and logs stay behind. Check the rules for private details before sharing. Run `zakera import ./rules --project shop` to preview counts and confirm. Use a flat directory of exported Markdown files. Links are refused. Imported rules become independent proposals with origin information. Duplicate rules are skipped and approval flags from files are ignored.
+
+`zakera backup` saves all lesson files across scopes, including history and trash, under `$ZAKERA_HOME/backups/memory` (default `~/.zakera/backups/memory`). Keep the private directory and its signing key together. Only restore your own backups. Run `zakera restore BACKUP_ID` to replace the current store after confirmation. The command saves a recovery backup first and prints its ID. Use that ID to undo the restore. SQLite is rebuilt locally when the engine is available. If interrupted, check the most recent recovery file and use its filename without the extension. Uninstall with `--purge` removes backups inside the installation directory. External lesson stores and exports outside it survive.
+
+### Management JSON
+
+Add `--json` for one non-interactive response. Read `status` for the operation and `lesson_status` for the lesson. Responses include `operation`, `next` and, when available, `scope`, `id` and `version`. Read the status even on exit 0. Examples below show selected fields.
+
+| Example | Exit | Meaning |
+|---|---|---|
+| `{"status":"success","lesson_status":"approved"}` | 0 | Completed |
+| `{"status":"pending","lesson_status":"proposed"}` | 0 | Review needed |
+| `{"status":"cancelled"}` | 1 | Person declined at a terminal |
+| `{"status":"refused"}` | 2 | Invalid request, missing confirmation or file error |
+| `{"status":"conflict"}` | 3 | Target changed or ID ambiguous |
+| `{"status":"not_found"}` | 4 | Target missing in this scope |
+
 ## Settings
 
 `~/.zakera/config.json`. A missing key means the default, and a change counts from the next call.
