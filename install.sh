@@ -74,6 +74,29 @@ main() {
   [ "$(uname -s)" = Darwin ] || die "this version runs on macOS only (the engine is a launchd service)"
 
   home="${ZAKERA_HOME:-$HOME/.zakera}"
+  if [ "$service" = 1 ] && [ -n "${ZAKERA_ENGINE_SOCKET:-}" ] && [ "$ZAKERA_ENGINE_SOCKET" != "$home/engine/run/engine.sock" ]; then
+    die "For a custom socket use --no-service and start engine/start.sh with ZAKERA_ENGINE_SOCKET set"
+  fi
+  case "$home" in /*) ;; *) die "ZAKERA_HOME must be an absolute path" ;; esac
+  [ ! -L "$home" ] || die "ZAKERA_HOME cannot be a symbolic link"
+  legacy=0
+  if [ -d "$home" ]; then
+    home="$(cd "$home" && pwd -P)"
+    [ "$home" != / ] && [ "$home" != "$(cd "$HOME" && pwd -P)" ] || die "Choose a dedicated installation folder"
+    for part in .zakera-install app bin bin/zakera state engine engine/run engine/models lessons config.json backups; do
+      [ ! -L "$home/$part" ] || die "Refusing symbolic link: $home/$part"
+    done
+    if [ -f "$home/.zakera-install" ]; then
+      [ "$(cat "$home/.zakera-install")" = "$home" ] || die "Installation marker does not match this folder"
+      [ ! -e "$home/app" ] || [ -f "$home/app/.zakera-app" ] || die "Refusing to replace an unmarked app folder"
+    elif ! contents="$(ls -A "$home")"; then
+      die "Cannot inspect the installation folder"
+    elif [ -n "$contents" ]; then
+      [ -f "$home/app/bin/zakera.cjs" ] && [ -f "$home/bin/zakera" ] &&
+        grep -Fq '/app/bin/zakera.cjs" "$@"' "$home/bin/zakera" || die "Choose an empty folder or an existing Zakera installation"
+      legacy=1
+    fi
+  fi
   model="$home/engine/models/$MODEL_NAME.gguf"
   node_bin="$(find_node)"; engine_bin="$(find_engine)"; link_dir="$(find_link_dir)"
   brew_list=""
@@ -125,18 +148,45 @@ main() {
   fi
 
   # 3. The program.
-  mkdir -p "$home"; chmod 700 "$home"
-  rm -rf "$home/app.new"; mkdir -p "$home/app.new"
-  cp -R "$here/bin" "$here/lib" "$here/exam" "$here/docs" "$here/integrations" "$here/package.json" "$home/app.new/"
-  rm -rf "$home/app"; mv "$home/app.new" "$home/app"
+  mkdir -p "$home"; home="$(cd "$home" && pwd -P)"
+  model="$home/engine/models/$MODEL_NAME.gguf"
+  for file in "$home/engine/start.sh" "$home/engine/bin-path" "$model" "$model.part"; do
+    [ ! -L "$file" ] || die "Refusing symbolic link: $file"
+  done
+  chmod 700 "$home"
+  staging="$(mktemp -d "$home/.app.XXXXXXXX")"
+  cp -R "$here/bin" "$here/lib" "$here/exam" "$here/docs" "$here/integrations" "$here/package.json" "$staging/"
+  previous=""
+  if [ "$legacy" = 1 ]; then
+    mkdir -p "$home/backups"
+    previous="$(mktemp -d "$home/backups/legacy.XXXXXXXX")"
+    mv "$home/app" "$previous/app"
+    say "Previous program saved in $(short "$previous")"
+  elif [ -e "$home/app" ]; then
+    [ -f "$home/app/.zakera-app" ] || die "The installation changed during setup"
+    previous="$(mktemp -d "$home/.previous.XXXXXXXX")"
+    mv "$home/app" "$previous/app"
+  fi
+  touch "$staging/.zakera-app"
+  if ! mv "$staging" "$home/app"; then
+    if [ -n "${previous:-}" ]; then mv "$previous/app" "$home/app"; fi
+    die "Could not install the program"
+  fi
+  if [ "$legacy" = 0 ] && [ -n "$previous" ]; then rm -rf "$previous"; fi
+  printf '%s\n' "$home" > "$home/.zakera-install"
   mkdir -p "$home/bin" "$home/lessons/global" "$home/state" "$home/engine/models" "$home/engine/run"
   chmod 700 "$home/state" "$home/engine" "$home/engine/run"
   # The launcher holds the full path of node: apps started from the Dock do not have your shell's PATH.
+  launcher_path="$(printf '%s' "$home/app/bin/zakera.cjs" | sed "s/'/'\\\\''/g")"
+  launcher_node="$(printf '%s' "$node_bin" | sed "s/'/'\\\\''/g")"
+  launcher_home="$(printf '%s' "$home" | sed "s/'/'\\\\''/g")"
   cat > "$home/bin/zakera" <<EOF
 #!/bin/sh
-node="$node_bin"
+node='$launcher_node'
 [ -x "\$node" ] || node="\$(command -v node)"
-exec "\$node" "$home/app/bin/zakera.cjs" "\$@"
+[ -n "\${ZAKERA_HOME:-}" ] || ZAKERA_HOME='$launcher_home'
+export ZAKERA_HOME
+exec "\$node" '$launcher_path' "\$@"
 EOF
   chmod +x "$home/bin/zakera"
   [ -f "$home/config.json" ] || printf '{}\n' > "$home/config.json"
@@ -178,7 +228,6 @@ EOF
 </plist>
 EOF
       launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-      rm -f "$home/engine/run/engine.sock"
       launchctl bootstrap "gui/$(id -u)" "$plist"
       # The model loads in a second or two; the check below needs the socket.
       for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -S "$home/engine/run/engine.sock" ] && break; sleep 1; done

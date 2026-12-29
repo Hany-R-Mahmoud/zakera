@@ -166,7 +166,14 @@ You need about 350 MB of disk.
 ```
 
 - `lessons_dir`: keep the lessons elsewhere, for example in a notes vault or a private git repository.
-- `project_aliases`: for a folder that is not named like its project. Git worktrees are recognised without it.
+- `project_aliases`: map an absolute project path or a lower-case folder name to a lesson folder. Paths take priority.
+  Git worktrees share their main checkout's lessons. Arabic names are preserved.
+  The first checkout to use a name keeps the original lesson folder. Another checkout with the same name gets a
+  suffix. Zakera stores path hashes in `~/.zakera/projects/`. Keep these records when restoring a backup.
+  If two projects already shared a name, set path aliases before opening either one. For example,
+  `"project_aliases": { "/Users/me/work/shop": "shop", "/Users/me/demo/shop": "demo-shop" }`.
+  Review any mixed lessons manually. To reconnect a moved project or a name that previously lost Arabic letters,
+  map its new absolute path to its old lesson folder. Zakera does not move or rewrite existing lessons.
 - `session.invite`: the line that tells an agent how to propose a lesson.
 - `semantic.min_score_auto`: how sure the model must be before a lesson is added unasked. Raise it if agents get
   lessons that do not fit. Run `zakera exam` after a change.
@@ -188,6 +195,15 @@ You need about 350 MB of disk.
 - Agents with a single hook get the memory once per session. If such an agent compacts its conversation, the memory
   may be gone until the next session.
 
+## Upgrading from 0.1.0
+
+Run the installer again before using the new uninstaller. It recognises the old launcher, keeps the old program
+under `backups/`, and records the installation location in `.zakera-install`. Use a dedicated empty folder for
+a new installation. Updates replace the managed `app/` directory, so keep your own files outside it.
+
+For a custom engine socket, install with `--no-service` and set `ZAKERA_ENGINE_SOCKET` to the same absolute path
+for both the manual engine and the client. Use a private directory and a free socket name.
+
 ## Uninstall
 
 ```bash
@@ -199,6 +215,11 @@ lessons, settings and backups stay in `~/.zakera`. From a clone, `./uninstall.sh
 asking. Node.js and `llama.cpp` stay installed.
 
 ## Development
+
+Zakera is a standalone distribution of the lesson and search features from the local memory system.
+For fixes that affect both, fix and test the local source first, then port the change to Zakera. The installer
+and uninstaller belong to Zakera. Publish code and sample lessons only. Local lessons and runtime state stay
+on the machine. Use patch releases for fixes that preserve the existing commands and data format.
 
 `npm test` runs the tests with a small fake engine, so they need no model and no network. `zakera exam` is the check
 with the real model. The pictures come from [docs/images/build.cjs](docs/images/build.cjs).
