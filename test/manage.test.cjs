@@ -32,6 +32,102 @@ function fixture(t) {
   return { tmp, home, confirm, answer, run };
 }
 
+test('clean is read-only, scoped, and respects deferrals and source changes', t => {
+  const {run} = fixture(t);
+  const root = process.env.ZAKERA_LESSONS;
+  function add(id, rule, fields = {}, project = 'shop') {
+    const dir = path.join(root,project);
+    fs.mkdirSync(dir,{recursive:true});
+    const file = path.join(dir,id+'.md');
+    fs.writeFileSync(file,lib.serializeLesson({type:'lesson',project,id,status:'approved',kind:'decision',...fields},'# '+rule));
+    return file;
+  }
+  add('one','Keep audit logs for 30 days.',{source:'manual'});
+  add('two','Keep audit logs for 90 days.');
+  add('three','Do not keep audit logs for 30 days.');
+  add('pinned','Pin the compiler version.',{created:'2000-01-01',pinned:true});
+  add('copy','Keep audit logs for 30 days.');
+  add('local','Check inventory before checkout.',{review_after:'2000-01-01'});
+  add('foreign','Keep audit logs for 30 days.',{},'other');
+  add('shared','Keep audit logs for 30 days.',{},'global');
+  add('bad','Missing my identifier',{id:''});
+  const proposal = add('pending','Ask before issuing refunds.',{status:'proposed'});
+  const snapshot = () => fs.readdirSync(process.env.ZAKERA_HOME,{recursive:true}).sort().map(name => {
+    const file = path.join(process.env.ZAKERA_HOME,name);
+    return [name,fs.statSync(file).isFile() && fs.readFileSync(file,'utf8')];
+  });
+  const before = snapshot();
+  const preview = run('clean','--json');
+  assert.deepEqual(run('clean','--dry-run','--json'),preview);
+  assert.deepEqual(snapshot(),before);
+  assert.equal(preview.semantic,'disabled');
+  assert.equal(preview.counts.approved,6);
+  const find = kind => preview.candidates.find(c=>c.kind===kind);
+  assert.ok(find('incomplete').reason);
+  assert.equal(find('duplicate').active_affected,2);
+  assert.ok(preview.candidates.every(c=>c.sources.every(s=>!['pinned','foreign','shared'].includes(s.id))));
+  assert.ok(preview.candidates.some(c=>c.kind==='conflict' && c.sources.some(s=>s.negated)));
+  assert.ok(preview.candidates.some(c=>c.kind==='conflict' && c.sources.some(s=>s.numbers.includes('90'))));
+  const defer = (...args)=>run('review','--candidate',find('proposal').key,'--defer',...args);
+  assert.equal(defer('2099-02-31').status,'refused');
+  assert.equal(defer('2099-01-01').status,'success');
+  assert.deepEqual(run('review','--json').lessons,[]);
+  assert.equal(run('review','--candidate',find('due').key,'--ignore').status,'success');
+  assert.ok(run('review','--due').candidates.every(c=>!['due','proposal'].includes(c.kind)));
+  fs.appendFileSync(proposal,'\nChanged by owner.');
+  assert.equal(run('review','--json').lessons.length,1);
+});
+
+test('a stale merge cannot replace either source and a reviewed merge publishes both edges together', t => {
+  const {run,answer} = fixture(t);
+  const a = run('remember','Keep audit logs for 30 days.', '--approve');
+  const b = run('remember','Keep audit logs for 90 days.', '--approve');
+  const pair = () => run('clean').candidates.find(c=>c.kind==='conflict');
+  const merge = (key,rule) => run('review','--candidate',key,'--merge',rule);
+  const original = pair().key;
+  const pending = merge(original,'Keep audit logs for 60 days.');
+  assert.equal(pending.status,'pending');
+  assert.equal(merge(original,'Keep audit logs for 60 days.').status,'conflict');
+  assert.equal(run('list').lessons.length,2);
+  assert.equal(pair(),undefined);
+  answer.mock.mockImplementationOnce(question => {
+    assert.match(question,/Active rules affected: 2/);
+    fs.appendFileSync(lib.readLessons().find(l=>l.meta.id===b.id).file,'\nOwner note');
+    return 'yes';
+  });
+  assert.equal(run('review').status,'conflict');
+  assert.equal(run('list').lessons.length,2);
+  answer.mock.mockImplementationOnce(()=>'no');
+  run('review');
+  const merged = merge(pair().key,'Keep audit logs for 45 days.');
+  const inbox = run('review','--due','--json');
+  const candidate = inbox.candidates.find(c=>c.kind==='merge');
+  assert.equal(candidate.originals.length,2);
+  assert.equal(candidate.disk_bytes_freed,0);
+  assert.equal(run('review','--candidate',candidate.key).lesson_status,'approved');
+  assert.deepEqual(run('recall','audit logs').lessons.map(l=>l.id),[merged.id]);
+  assert.equal(run('clean').counts.superseded,2);
+  assert.equal(run('clean').candidates.length,0);
+  assert.deepEqual(new Set(run('history',merged.id).lessons.map(l=>l.id)),new Set([a.id,b.id,pending.id,merged.id]));
+  assert.equal(run('lesson','revert',merged.id,'--version','1').status,'conflict');
+  assert.equal(run('lesson','revert',merged.id,'--version','1','--from',b.id).status,'pending');
+  assert.equal(run('list').lessons[0].id,merged.id);
+});
+
+test('a duplicate merge can retain the wording and cannot cross scopes', t => {
+  const {run} = fixture(t);
+  const rule = 'Keep a receipt for each refund.';
+  const original = run('remember',rule,'--approve');
+  const file = lib.readLessons()[0].file;
+  fs.writeFileSync(path.join(path.dirname(file),'second.md'),fs.readFileSync(file,'utf8').replace(original.id,'second'));
+  const {key} = run('clean').candidates.find(c=>c.kind==='duplicate');
+  assert.equal(manage.execute(['review','--global','--candidate',key,'--merge',rule]).status,'conflict');
+  assert.equal(run('review','--candidate',key,'--merge',rule).status,'pending');
+  run('review');
+  assert.equal(run('list').lessons.length,1);
+  assert.equal(run('clean').counts.superseded,2);
+});
+
 test('CLI aliases agree and JSON never answers a confirmation', t => {
   fixture(t);
   function cli(code, ...args) {

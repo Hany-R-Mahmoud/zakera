@@ -92,6 +92,20 @@ test('only new and changed lessons are embedded again, and removed ones leave th
   assert.equal(statSync(f.index).mode & 0o777, 0o600);
 }));
 
+test('clean only uses the local model on request and never creates a project record or index', () => withEngine(f => {
+  f.lesson('undo','Undo a schema migration.',{project:'shop'});
+  f.lesson('revert','Revert broken changes safely.',{project:'shop'});
+  const preview = (...args) => JSON.parse(f.run(['clean','--json',...args]).stdout);
+  assert.equal(preview().semantic,'not_requested');
+  const report = preview('--semantic');
+  assert.equal(report.semantic,'available');
+  assert.equal(report.candidates[0].kind,'semantic');
+  assert.ok(!report.candidates[0].choices.includes('merge'));
+  assert.equal(existsSync(f.index),false);
+  assert.equal(existsSync(path.join(f.data,'projects')),false);
+  assert.equal(existsSync(path.join(f.data,'state')),false);
+}));
+
 test('the first search by a person sees every lesson, however many are new; a hook takes them in batches', () => withEngine((f, server) => {
   for (let n = 0; n < 40; n += 1) f.lesson(`undo-${String(n).padStart(2, '0')}`, `Undo number ${n} the careful way.`);
   f.hook('user-prompt-submit', 'claude', { session_id: 'b1', prompt: 'undo it' });

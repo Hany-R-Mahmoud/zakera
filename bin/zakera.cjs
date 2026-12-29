@@ -14,8 +14,10 @@ Daily use
   demo                             three searches in sample lessons, to see it work
 
 Management
+  clean [--dry-run] [--semantic]    preview review candidates without changing files
+  review --due | review --candidate <key> [--defer YYYY-MM-DD | --ignore | --merge "<rule>"]
   lesson pin|unpin|archive|restore <id>
-  lesson revert <id> --version <n>
+  lesson revert <id> --version <n> [--from <source-id>]
   forget <id> | lesson purge <id>  move to trash or permanently erase a trashed version
   export|import <directory>        transfer one scope as proposals
   backup | restore <backup-id>     save or restore all local lessons
@@ -77,7 +79,7 @@ function status() {
 function main(argv) {
   const [command, ...rest] = argv;
   switch (command) {
-    case 'remember': case 'recall': case 'list': case 'review':
+    case 'remember': case 'recall': case 'list': case 'review': case 'clean':
     case 'show': case 'history': case 'edit': case 'forget':
     case 'export': case 'import': case 'backup': case 'restore':
       return require('../lib/manage.cjs').main(argv);

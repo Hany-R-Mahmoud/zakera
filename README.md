@@ -249,6 +249,38 @@ Use `lesson pin ID` or `lesson unpin ID` to change session priority within a sco
 
 Only `lesson purge ID` permanently removes a trashed version after confirmation. Earlier versions stay inactive. The derived index is discarded. Exports, backups and context already sent to agents can still contain the rule.
 
+### Review and clean
+
+`zakera clean` and `zakera clean --dry-run` show the same read-only preview. Choose the current
+project, `--project shop` or `--global`. Each run examines one scope. The byte count covers the
+examined Markdown files outside trash. The preview lists proposals, pending merges, overdue review
+dates, missing fields, duplicates, similar wording and possible conflicts. Superseded versions count
+as history. Age and proposal frequency never trigger archiving.
+
+```sh
+zakera clean --project shop --json
+zakera review --due --project shop
+zakera review --candidate KEY --project shop
+zakera review --candidate KEY --project shop --defer 2030-01-01
+zakera review --candidate KEY --project shop --ignore
+zakera review --candidate KEY --project shop --merge "Keep audit logs for 45 days."
+```
+
+Use the key and one of the choices from the latest preview. Pick a future UTC date to defer.
+Ignore hides that candidate until its sources change. Decisions under `state/review` contain only
+a date or an ignore marker, keyed by a fingerprint. For an optional weekly preview, run
+`zakera clean --project shop --json` from your own scheduler. Keep the output private because it includes rules.
+
+Add `--semantic` to both preview and review for optional comparisons in memory using the local engine.
+Semantic similarity alone only supports inspection, deferral or dismissal. When the engine is unavailable,
+wording, numbers, negation and topic checks still run. No review scan runs in a conversation hook.
+
+Merging creates a proposal. Review its new key in a terminal to approve or reject it. Both originals
+remain active until approval checks every source ID, scope and revision under the store lock. A conflict
+requires a fresh preview. The proposed character change estimates active rule text. History stays on disk,
+so no disk space is reclaimed. To propose an earlier rule when two originals share a version, use
+`zakera lesson revert CURRENT_ID --version 1 --from SOURCE_ID` in the same scope.
+
 ### Transfer and recovery
 
 Use `zakera export ./rules --project shop` with a new directory. Each Markdown file carries the redacted rule, kind, ID and version information. Rejected and trashed lessons, evidence, settings and logs stay behind. Check the rules for private details before sharing. Run `zakera import ./rules --project shop` to preview counts and confirm. Use a flat directory of exported Markdown files. Links are refused. Imported rules become independent proposals with origin information. Duplicate rules are skipped and approval flags from files are ignored.
