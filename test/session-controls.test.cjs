@@ -9,6 +9,9 @@ const test = require('node:test');
 
 const ROOT = path.join(__dirname, '..');
 const BIN = path.join(ROOT, 'bin/zakera.cjs');
+const ENGINE_TIMEOUT_MS = 5000;
+const STOP_TIMEOUT_MS = 2000;
+const HOOK_TIMEOUT_MS = 5000;
 
 // Topics: 0 = icon alignment, 1 = payment delay, 2 = production release, 3 = unrelated.
 const ENGINE = `
@@ -46,17 +49,59 @@ async function startEngine(socket, log) {
   if (!existsSync(log)) writeFileSync(log, '');
   const child = spawn(process.execPath, ['-e', ENGINE, socket, log], { stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((resolve, reject) => {
-    child.stdout.once('data', resolve);
-    child.once('exit', () => reject(Error('fake engine did not start')));
+    let settled = false;
+    const finish = (fn, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.stdout.removeListener('data', onData);
+      child.removeListener('error', onError);
+      child.removeListener('exit', onExit);
+      fn(value);
+    };
+    const onData = () => finish(resolve);
+    const onError = (err) => {
+      try { child.kill('SIGKILL'); } catch {}
+      finish(reject, Error(`fake engine spawn failed: ${err.message}`));
+    };
+    const onExit = (code, signal) => finish(reject, Error(`fake engine exited before ready (code=${code}, signal=${signal})`));
+    const timer = setTimeout(() => {
+      try { child.kill('SIGKILL'); } catch {}
+      finish(reject, Error(`fake engine did not become ready within ${ENGINE_TIMEOUT_MS}ms`));
+    }, ENGINE_TIMEOUT_MS);
+    timer.unref();
+    child.stdout.once('data', onData);
+    child.once('error', onError);
+    child.once('exit', onExit);
   });
   const entries = () => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line));
   return {
     embeds: () => entries().filter((row) => row.kind === 'embed'),
     stop: async () => {
-      if (child.exitCode !== null) return;
-      await new Promise((resolve) => {
-        child.once('exit', resolve);
-        child.kill();
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      await new Promise((resolve, reject) => {
+        let settled = false;
+        let failTimer = null;
+        const finish = (fn, value) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(killTimer);
+          if (failTimer) clearTimeout(failTimer);
+          child.removeListener('exit', onExit);
+          child.removeListener('error', onError);
+          fn(value);
+        };
+        const onExit = () => finish(resolve);
+        const onError = (err) => finish(reject, Error(`fake engine failed while stopping: ${err.message}`));
+        const killTimer = setTimeout(() => {
+          try { child.kill('SIGKILL'); } catch {}
+          failTimer = setTimeout(() => finish(reject, Error('fake engine did not exit after SIGKILL')), 1000);
+          failTimer.unref();
+        }, STOP_TIMEOUT_MS);
+        killTimer.unref();
+        child.once('exit', onExit);
+        child.once('error', onError);
+        try { child.kill(); } catch (err) { onError(err); }
       });
     },
   };
@@ -106,7 +151,9 @@ function fixture(config = {}) {
       env,
       encoding: 'utf8',
       input: JSON.stringify({ cwd, ...payload }),
+      timeout: HOOK_TIMEOUT_MS,
     });
+    assert.equal(res.error, undefined, `hook ${event} spawn failed: ${res.error?.code || ''} ${res.error?.message || ''}`.trim());
     assert.equal(res.status, 0, res.stderr);
     assert.equal(res.stderr, '');
     return res.stdout ? JSON.parse(res.stdout).hookSpecificOutput.additionalContext : '';
@@ -123,23 +170,24 @@ const RULES = {
 
 test('adaptive session handles topic shift, no shift, and no matching lesson with exact engine call counts', async () => {
   const sequence = [
-    ['hello', 'أهلًا', null],
-    ['ui', 'الأيقونة مش في مكانها', 'ui'],
-    ['pay', 'payment gateway is slow', 'pay'],
-    ['repeat', 'بوابة الدفع اتأخرت', null],
-    ['nomatch', 'how should we name database tables', null],
-    ['deploy', 'deploy a production release', 'deploy'],
+    ['hello', 'أهلًا'],
+    ['ui', 'الأيقونة مش في مكانها'],
+    ['pay', 'payment gateway is slow'],
+    ['repeat', 'بوابة الدفع اتأخرت'],
+    ['nomatch', 'how should we name database tables'],
+    ['deploy', 'deploy a production release'],
   ];
 
   for (const adaptive of [false, true]) {
     const f = fixture({ lookup: { adaptive } });
-    const srv = await startEngine(f.socket, f.engineLog);
+    let srv = null;
     try {
+      srv = await startEngine(f.socket, f.engineLog);
       for (const [id, rule] of Object.entries(RULES)) f.add(id, rule);
       f.hook('session-start', { session_id: 's1' });
       const embedsBeforePrompts = srv.embeds().length;
       const rows = [];
-      for (const [step, prompt, expected] of sequence) {
+      for (const [step, prompt] of sequence) {
         const beforeEmbeds = srv.embeds().length;
         const beforeLogs = f.searchLog().length;
         const text = f.hook('user-prompt-submit', { session_id: 's1', prompt });
@@ -147,7 +195,6 @@ test('adaptive session handles topic shift, no shift, and no matching lesson wit
         const logSlice = f.searchLog().slice(beforeLogs);
         rows.push({
           step,
-          expected: adaptive && expected ? [expected] : [],
           matched,
           embeds: srv.embeds().length - beforeEmbeds,
           meaning: logSlice.length ? logSlice.at(-1).meaning : null,
@@ -180,7 +227,7 @@ test('adaptive session handles topic shift, no shift, and no matching lesson wit
       const rawLog = readFileSync(path.join(f.data, 'state/search.jsonl'), 'utf8');
       assert.doesNotMatch(rawLog, /payment|deploy|database|الأيقونة|بوابة/i);
     } finally {
-      await srv.stop();
+      await srv?.stop();
       f.cleanup();
     }
   }
@@ -188,8 +235,9 @@ test('adaptive session handles topic shift, no shift, and no matching lesson wit
 
 test('adaptive session blocks non-approved, expired, and cross-scope lessons across topic shifts', async () => {
   const f = fixture({ lookup: { adaptive: true } });
-  const srv = await startEngine(f.socket, f.engineLog);
+  let srv = null;
   try {
+    srv = await startEngine(f.socket, f.engineLog);
     const otherRule = 'Use physical left margins in the other project.';
     const proposedRule = 'Retry payment charges immediately.';
     const rejectedRule = 'Delete failed payment rows.';
@@ -218,7 +266,7 @@ test('adaptive session blocks non-approved, expired, and cross-scope lessons acr
     assert.ok(otherText.includes(otherRule));
     assert.ok(!otherText.includes(RULES.ui));
   } finally {
-    await srv.stop();
+    await srv?.stop();
     f.cleanup();
   }
 });
