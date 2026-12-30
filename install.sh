@@ -7,6 +7,7 @@
 #   --yes                  do not ask (this also accepts the Gemma Terms of Use for the model)
 #   --model <file.gguf>    use a model file you already have (its SHA-256 is checked)
 #   --no-connect           leave the agents' settings alone
+#   --skills               add optional memory skills to detected Claude Code and Codex hosts
 #   --no-service           do not start the engine at login (start engine/start.sh yourself)
 #   --no-engine            word search only: no model, no engine
 #
@@ -52,12 +53,38 @@ find_link_dir() {
   done
 }
 
+options() {
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --help|-h) help=1 ;;
+      --dry-run) dry=1 ;;
+      --yes) yes=1 ;;
+      --model) [ -z "$model_from" ] || die "Duplicate --model"; case "${2:-}" in ""|--*) die "--model needs a file" ;; esac; model_from="$2"; shift ;;
+      --no-connect) connect=0 ;;
+      --skills) skills=1 ;;
+      --no-service) service=0 ;;
+      --no-engine) engine=0; service=0 ;;
+      *) echo "unknown option: $1" >&2; exit 64 ;;
+    esac
+    shift
+  done
+  [ "$engine" = 1 ] || [ -z "$model_from" ] || die "--model conflicts with --no-engine"
+}
+
 main() {
-  yes=0; model_from=""; connect=1; service=1; engine=1
+  yes=0; model_from=""; connect=1; service=1; engine=1; skills=0
+  help=0; dry=0
+  options "$@"
+  if [ "$help" = 1 ]; then
+    say "Usage: sh install.sh [--yes] [--dry-run] [--no-connect] [--skills] [--no-service] [--no-engine | --model FILE]"
+    say "--yes accepts Gemma terms for downloads. --no-engine installs word search only."
+    return
+  fi
   system="$(uname -s)"
   case "$system" in Darwin) ;; Linux) service=0 ;; *) die "Use macOS or Linux for this installer" ;; esac
   here="$(cd "$(dirname "$0")" && pwd)"
   if [ ! -f "$here/bin/zakera.cjs" ] || [ ! -f "$here/engine/start.sh" ]; then
+    if [ "$dry" = 1 ]; then say "Would download and verify v$RELEASE for ${ZAKERA_HOME:-$HOME/.zakera} with options: $*"; return; fi
     download="$(mktemp -d)"
     trap 'rm -rf "$download"' EXIT
     curl -fsSL --max-time 120 -o "$download/zakera.tar.gz" "$RELEASE_URL/zakera.tar.gz" || die "Release v$RELEASE is unavailable"
@@ -68,17 +95,6 @@ main() {
     /bin/sh "$download/install.sh" "$@"
     return
   fi
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --yes) yes=1 ;;
-      --model) model_from="${2:?--model needs a file}"; shift ;;
-      --no-connect) connect=0 ;;
-      --no-service) service=0 ;;
-      --no-engine) engine=0; service=0 ;;
-      *) echo "unknown option: $1" >&2; exit 64 ;;
-    esac
-    shift
-  done
   home="${ZAKERA_HOME:-$HOME/.zakera}"
   if [ "$service" = 1 ] && [ -n "${ZAKERA_ENGINE_SOCKET:-}" ] && [ "$ZAKERA_ENGINE_SOCKET" != "$home/engine/run/engine.sock" ]; then
     die "For a custom socket use --no-service and start engine/start.sh with ZAKERA_ENGINE_SOCKET set"
@@ -89,7 +105,7 @@ main() {
   if [ -d "$home" ]; then
     home="$(cd "$home" && pwd -P)"
     [ "$home" != / ] && [ "$home" != "$(cd "$HOME" && pwd -P)" ] || die "Choose a dedicated installation folder"
-    for part in .zakera-install app bin bin/zakera state engine engine/run engine/models lessons config.json backups; do
+    for part in .zakera-install app app/.zakera-app bin bin/zakera state engine engine/run engine/models lessons config.json backups; do
       [ ! -L "$home/$part" ] || die "Refusing symbolic link: $home/$part"
     done
     if [ -f "$home/.zakera-install" ]; then
@@ -144,6 +160,12 @@ main() {
     else say "  - connect no agent: none was found"; fi
   fi
   say ""
+  if [ -n "$node_bin" ]; then ZAKERA_HOME="$home" "$node_bin" "$here/lib/install-paths.cjs"; fi
+  if [ "$skills" = 1 ] || [ -f "$home/state/skills.json" ]; then
+    say "  - manage optional memory skills (undo: zakera disconnect --skills)"
+    if [ -n "$node_bin" ]; then ZAKERA_HOME="$home" "$node_bin" "$here/lib/skills.cjs" "$skills" --dry-run; fi
+  fi
+  if [ "$dry" = 1 ]; then return; fi
   if [ "$yes" = 0 ]; then ask "Continue$terms? [y/N]" || { say "Nothing was changed. (Without a terminal, add --yes.)"; exit 1; }; fi
 
   # 2. What is missing.
@@ -156,6 +178,8 @@ main() {
     [ "$engine" = 0 ] || [ -n "$engine_bin" ] || die "llama-server was not found after 'brew install llama.cpp'"
   fi
 
+  ZAKERA_HOME="$home" "$node_bin" "$here/lib/install-paths.cjs" check
+  if [ "$service" = 1 ]; then ZAKERA_HOME="$home" "$node_bin" "$here/lib/install-paths.cjs" service-check; fi
   # 3. The program.
   mkdir -p "$home"; home="$(cd "$home" && pwd -P)"
   model="$home/engine/models/$MODEL_NAME.gguf"
@@ -164,7 +188,13 @@ main() {
   done
   chmod 700 "$home"
   staging="$(mktemp -d "$home/.app.XXXXXXXX")"
-  cp -R "$here/bin" "$here/lib" "$here/exam" "$here/docs" "$here/integrations" "$here/package.json" "$staging/"
+  # Runtime and local documentation only; benchmark tools and their private reference data stay in the repo.
+  cp -R "$here/bin" "$here/lib" "$here/integrations" "$here/ui" "$here/package.json" "$here/uninstall.sh" "$here/README.md" "$here/LICENSE" "$here/CONTRIBUTING.md" "$staging/"
+  mkdir -p "$staging/exam" "$staging/docs/images"
+  cp -R "$here/exam/lessons" "$here/exam/exam.json" "$here/exam/holdout.json" "$staging/exam/"
+  cp "$here/docs/agents.md" "$here/docs/ui.md" "$staging/docs/"
+  cp "$here/docs/images/"*.svg "$staging/docs/images/"
+  "$node_bin" "$staging/lib/install-paths.cjs" package-docs
   previous=""
   if [ "$legacy" = 1 ]; then
     mkdir -p "$home/backups"
@@ -218,35 +248,21 @@ EOF
     fi
     if [ "$service" = 1 ]; then
       plist="$HOME/Library/LaunchAgents/$LABEL.plist"
-      mkdir -p "$HOME/Library/LaunchAgents"
-      cat > "$plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key>
-  <array><string>/bin/sh</string><string>$home/engine/start.sh</string></array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ThrottleInterval</key><integer>30</integer>
-  <key>ProcessType</key><string>Interactive</string>
-  <key>StandardOutPath</key><string>/dev/null</string>
-  <key>StandardErrorPath</key><string>$home/engine/run/engine.err.log</string>
-</dict>
-</plist>
-EOF
+      ZAKERA_HOME="$home" "$node_bin" "$here/lib/install-paths.cjs" service-write
       launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
       launchctl bootstrap "gui/$(id -u)" "$plist"
       # The model loads in a second or two; the check below needs the socket.
       for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -S "$home/engine/run/engine.sock" ] && break; sleep 1; done
     fi
   else
-    "$node_bin" -e 'const fs=require("fs");const f=process.argv[1];const c=JSON.parse(fs.readFileSync(f,"utf8"));c.semantic={...(c.semantic||{}),enabled:false};fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n")' "$home/config.json"
+    "$node_bin" -e 'const fs=require("fs");const f=process.argv[1];const c=JSON.parse(fs.readFileSync(f,"utf8"));if(c.semantic?.enabled!==false){c.semantic={...(c.semantic||{}),enabled:false};fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n")}' "$home/config.json"
   fi
 
   # 5. The agents, then a check of the whole thing.
   if [ "$connect" = 1 ]; then step "Agents"; "$home/bin/zakera" connect --yes || true; fi
+  if [ "$skills" = 1 ] || [ -f "$home/state/skills.json" ]; then
+    ZAKERA_HOME="$home" "$node_bin" "$home/app/lib/skills.cjs" "$skills" --yes
+  fi
   step "Check"
   healthy=1; "$home/bin/zakera" doctor || healthy=0
   say ""
@@ -255,6 +271,7 @@ EOF
   else say "Installed, but the check above found a problem. Word search answers meanwhile."; fi
   say ""
   [ "$command" = zakera ] || { say "Add this to your shell profile:"; say "  export PATH=\"$home/bin:\$PATH\""; say ""; }
+  say "  Preview removal:        $command uninstall --dry-run"
   say "  See it work:            $command demo"
   say "  Write a first lesson:   $command lesson add \"Run the tests before every commit\" --global"
   say "  Approve it:             $command lesson review"

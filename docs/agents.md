@@ -28,14 +28,20 @@ section below for one agent with your real path filled in.
 | Event | What it returns | When the agent should call it |
 | --- | --- | --- |
 | `session-start` | The approved lessons of the project the agent works in, then the global ones | When a session starts, and again after the conversation is compacted |
-| `user-prompt-submit` | Approved lessons that match the first message and were not already shown | On every message; zakera answers only the first one of a session |
+| `user-prompt-submit` | New approved matches | Every message. First message only by default, later messages with adaptive lookup |
 | `first-turn` | Both of the above together | For agents with one hook only, at the start of a turn |
 | `tool-failure` | The approved lesson whose recorded error line appears in the error | After a failed tool call |
 
 The hook reads the agent's JSON payload on stdin (`cwd`, `prompt`, `session_id`, `error`). It never fails the
 agent's turn: on any problem it prints nothing and exits 0.
 
-What was tried, so you know what to expect:
+### Verification on the release candidate
+
+Codex and Claude Code hook payloads were exercised locally with synthetic sessions. Codex skill
+discovery was checked through the app server. The optional Codex skill `$zakera-memory-ui` launches
+`zakera ui --open` on macOS. Live cross-host skill invocation is pending. OpenCode, Kilo and Amp
+callbacks were simulated. Cursor, Kimi, Qwen, Hermes, Antigravity, Command Code and Grok have
+adapter checks only. The following usage notes refer to earlier setups.
 
 - **Claude Code and Codex**: used daily in real sessions.
 - **Cursor, Antigravity, Kimi, Qwen, Hermes, Command Code, OpenCode, Kilo, Amp, Grok**: the output shape is
@@ -44,6 +50,67 @@ What was tried, so you know what to expect:
 
 After connecting an agent, start a new session in a git repository that has at least one approved lesson and
 ask the agent what it knows from zakera.
+
+### Adaptive lookup
+
+Set `lookup.adaptive` to `true` with `lookup.first_prompt` enabled. The hook checks each meaningful
+request independently. It skips simple greetings and confirmations. An exact failure lookup or a manual
+`zakera recall "topic"` can return a previously displayed lesson. Use `zakera show ID` for details.
+Where only startup is available, use recall on later turns.
+
+| Runtime | Startup | Later input and session key | Context output | Failure | After compaction |
+|---|---|---|---|---|---|
+| Claude Code | SessionStart | UserPromptSubmit, session_id | additionalContext | PostToolUseFailure | Reset on SessionStart |
+| Codex | SessionStart | UserPromptSubmit, session_id | additionalContext | — | Reset on compact or clear start |
+| Cursor | sessionStart | Manual recall | additional_context | — | Only if startup repeats |
+| Command Code | SessionStart | Manual recall | additionalContext | — | Only if startup repeats |
+| Antigravity | First root invocation | Manual recall, conversationId | injectSteps | — | No reset registered |
+| Kimi | Combined | UserPromptSubmit, session_id if supplied | Text | — | No reset registered |
+| Qwen | Combined | UserPromptSubmit, session_id if supplied | additionalContext | — | No reset registered |
+| Hermes | Combined | pre_llm_call, session_id if supplied | context | — | No reset registered |
+| OpenCode and Kilo | Combined | chat.message, sessionID | Next system transform | — | No reset registered |
+| Amp | Combined | agent.start, thread.id | Message | — | No reset registered |
+| Grok | Manual | Manual recall | Text | — | Manual |
+| Generic text / JSON | Caller selects | Prompt or combined, session_id | Text / context | If provided | Send session-start again |
+
+This table describes registered adapters. The adaptive tests use synthetic hook payloads and plugin callbacks.
+A successful write confirms hook output only. The host can still discard it. Without a stable session key,
+calls share no history and a combined hook can repeat startup. Keep the same key across startup and prompts.
+
+Zakera stores up to 256 fingerprints of fully emitted rules per runtime, project and session under
+`state/first-turn`. The file name hashes the session identity. Entries hash lesson identity, version and
+rule text. No prompts, query vectors or raw lesson text are stored there. Names in the overflow list
+do not count. Records expire after seven days and are cleaned on new sessions or uninstall.
+Compaction resets tracking only when the host sends a fresh startup. Earlier context already sent to a
+provider cannot be withdrawn. Reconnect OpenCode and Kilo after upgrading to refresh their plugins.
+
+## Optional memory skills
+
+| Host | Personal skills folder | Explicit invocation |
+| --- | --- | --- |
+| Claude Code | `~/.claude/skills` or `$CLAUDE_CONFIG_DIR/skills` | `/zakera-remember` |
+| Codex | `~/.agents/skills` | `$zakera-remember` or choose from `/skills` |
+| Other agents | Use the CLI | See the commands below |
+
+See the [Claude Code skill guide](https://code.claude.com/docs/en/skills) and the [Codex skill guide](https://developers.openai.com/codex/skills/).
+
+| Skill | What you can say | CLI equivalent |
+| --- | --- | --- |
+| `zakera-remember` | افتكر إننا بنستخدم مدير الحزم ده هنا | `zakera remember "Use pnpm in this project"` |
+| `zakera-recall` | What did we decide about deploys? | `zakera recall "deploy"` |
+| `zakera-memory` | اعرض الدروس المعتمدة في هذا المشروع | `zakera list` or `zakera show ID` |
+| `zakera-forget` | انسَ قاعدة النشر | `zakera show ID`, then `zakera forget ID` in a terminal |
+| `zakera-memory-review` | Show me the pending decisions | `zakera review --due` |
+| `zakera-memory-clean` | ورّيني إيه المكرر في الذاكرة | `zakera clean --dry-run` |
+
+“Here” means the current project. “In all my projects” requests shared memory and maps to `--global`.
+If the scope is unclear, the skill asks. Confirm the exact scope and ID before forgetting a lesson.
+You can cancel at the terminal prompt. Pending proposals need human approval before they become active.
+
+Run `zakera connect --skills --dry-run` to preview changes to detected hosts. Use `zakera connect --skills`
+to install, or name hosts explicitly. Zakera tracks installed files in `state/skills.json`. A matching
+fingerprint allows updates and removal. Existing same-name folders and edits to installed skills stay in
+place. Skill removal is available through `zakera disconnect --skills` and uninstall.
 
 ## claude
 
@@ -176,7 +243,7 @@ Limit: session start only, so no first-message lookup.
 ## opencode
 
 OpenCode. Copy `~/.zakera/app/integrations/opencode.ts` to `~/.config/opencode/plugins/zakera.ts`.
-It asks zakera once per session, on the first message, and adds the answer to the system prompt.
+Each message asks Zakera. The next system transform consumes the reply once.
 
 ## kilo
 

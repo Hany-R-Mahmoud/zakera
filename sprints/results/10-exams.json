@@ -1,0 +1,79 @@
+[
+  {
+    "operation": "exam",
+    "status": "passed",
+    "failed": [],
+    "counts": {
+      "questions": {
+        "asked": 24,
+        "right": 24,
+        "right_automatic": 24
+      },
+      "egyptian": {
+        "asked": 24,
+        "right": 24,
+        "right_automatic": 20
+      },
+      "no-lesson": {
+        "asked": 24,
+        "right": 23,
+        "right_automatic": 23
+      }
+    },
+    "answered_by": {
+      "ok": 72
+    }
+  },
+  {
+    "operation": "exam",
+    "status": "passed",
+    "failed": [],
+    "counts": {
+      "holdout-en": {
+        "asked": 12,
+        "right": 12,
+        "right_automatic": 12
+      },
+      "holdout-ar": {
+        "asked": 12,
+        "right": 12,
+        "right_automatic": 9
+      },
+      "no-lesson": {
+        "asked": 12,
+        "right": 9,
+        "right_automatic": 9
+      }
+    },
+    "answered_by": {
+      "ok": 36
+    }
+  },
+  {
+    "extra_lessons": 1024,
+    "elapsed_ms": 15468,
+    "operation": "exam",
+    "status": "passed",
+    "failed": [],
+    "counts": {
+      "questions": {
+        "asked": 24,
+        "right": 24,
+        "right_automatic": 24
+      },
+      "egyptian": {
+        "asked": 24,
+        "right": 24,
+        "right_automatic": 20
+      },
+      "no-lesson": {
+        "asked": 24,
+        "right": 23,
+        "right_automatic": 23
+      }
+    },
+    "answered_by": {
+      "ok": 72
+    }
+  }
+]

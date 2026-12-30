@@ -92,6 +92,20 @@ test('only new and changed lessons are embedded again, and removed ones leave th
   assert.equal(statSync(f.index).mode & 0o777, 0o600);
 }));
 
+test('clean only uses the local model on request and never creates a project record or index', () => withEngine(f => {
+  f.lesson('undo','Undo a schema migration.',{project:'shop'});
+  f.lesson('revert','Revert broken changes safely.',{project:'shop'});
+  const preview = (...args) => JSON.parse(f.run(['clean','--json',...args]).stdout);
+  assert.equal(preview().semantic,'not_requested');
+  const report = preview('--semantic');
+  assert.equal(report.semantic,'available');
+  assert.equal(report.candidates[0].kind,'semantic');
+  assert.ok(!report.candidates[0].choices.includes('merge'));
+  assert.equal(existsSync(f.index),false);
+  assert.equal(existsSync(path.join(f.data,'projects')),false);
+  assert.equal(existsSync(path.join(f.data,'state')),false);
+}));
+
 test('the first search by a person sees every lesson, however many are new; a hook takes them in batches', () => withEngine((f, server) => {
   for (let n = 0; n < 40; n += 1) f.lesson(`undo-${String(n).padStart(2, '0')}`, `Undo number ${n} the careful way.`);
   f.hook('user-prompt-submit', 'claude', { session_id: 'b1', prompt: 'undo it' });
@@ -177,7 +191,7 @@ test('the first message gets approved lessons that match it, once, as whole entr
 test('a lesson shown at session start is not sent again, and a matching one further down the list is', () => withEngine((f) => {
   for (let n = 0; n < 11; n += 1) f.lesson(`a-undo-${String(n).padStart(2, '0')}`, `Undo step ${n} with care.`);
   f.lesson('z-undo-hidden', 'Undo the hidden way.', { front: 'confidence: 0.1\n' });
-  const start = added(f.hook('session-start', 'claude'));
+  const start = added(f.hook('session-start', 'claude', { session_id: 's2' }));
   assert.match(start, /Undo step 0 with care/);
   assert.match(start, /by name; search for the full text\] z-undo-hidden/);
   const text = added(f.hook('user-prompt-submit', 'claude', { session_id: 's2', prompt: 'undo it' }));
@@ -225,6 +239,57 @@ test('an agent that gives up before the answer gets the memory with its next mes
   assert.deepEqual(existsSync(path.join(f.data, 'state/first-turn')) ? readdirSync(path.join(f.data, 'state/first-turn')) : [], []);
 }, { delay: 1500, semantic: { timeout_ms: 3000 } }));
 
+test('adaptive turns retry after silence, isolate projects and reset after compaction', () => withEngine(f => {
+  const call = (prompt, extra = {}) => f.hook('user-prompt-submit', 'claude', { session_id:'private-token', prompt, ...extra }).stdout;
+  const other = path.join(f.home,'other');
+  mkdirSync(path.join(other,'.git'), {recursive:true});
+  const file = f.lesson('undo','Undo only the last commit.');
+  assert.equal(call('أهلًا!'), '');
+  assert.equal(call('colour'), '');
+  assert.match(call('undo it'), /Undo only/);
+  assert.equal(call('رجّع'), '');
+  assert.match(call('undo it',{cwd:other}), /Undo only/);
+  assert.match(call('undo it',{session_id:null}), /Undo only/);
+  assert.match(call('undo it',{session_id:null}), /Undo only/);
+  f.hook('session-start','claude',{session_id:'private-token',source:'compact'});
+  assert.match(call('undo it'), /Undo only/);
+  writeFileSync(file, readFileSync(file,'utf8').replace('Undo only','Undo carefully'));
+  assert.match(call('undo it'), /Undo carefully/);
+  assert.equal(call('undo it'), '');
+  const dir = path.join(f.data,'state/first-turn');
+  for (const name of readdirSync(dir)) assert.doesNotMatch(name + readFileSync(path.join(dir,name),'utf8'), /private-token|undo|carefully|shop|رجّع/i);
+}, { lookup:{ adaptive:true } }));
+
+test('combined adaptive turns send startup once and retry a timed-out search', async () => {
+  const f = fixture({ lookup:{adaptive:true}, semantic:{timeout_ms:100}, session:{lessons_chars:4500,lessons_max:1} });
+  const slow = await engine(f.home, 400);
+  try {
+    f.lesson('a-start','Keep secrets private.');
+    f.lesson('z-undo','Revert the latest commit.');
+    const turn = prompt => f.hook('first-turn','qwen',{session_id:'single',prompt}).stdout;
+    assert.match(turn('hello'), /Keep secrets private/);
+    assert.equal(turn('رجّع'), '');
+    writeFileSync(path.join(f.data,'config.json'), JSON.stringify({lookup:{adaptive:true},semantic:{timeout_ms:2000}}));
+    const reply = turn('رجّع');
+    assert.match(reply,/Revert the latest commit/);
+    assert.doesNotMatch(reply,/Keep secrets private/);
+    assert.equal(turn('undo'), '');
+    assert.match(f.run(['recall','undo']).stdout,/Revert the latest commit/);
+  } finally { slow.stop(); rmSync(f.home,{recursive:true,force:true}); }
+});
+
+test('disabled lookup wins over adaptive and a clipped start does not suppress a full match', () => {
+  const f = fixture({ semantic:{enabled:false}, session:{lessons_chars:4500,total_chars:60}, lookup:{adaptive:true} });
+  try {
+    f.lesson('stock','Verify warehouse inventory.');
+    const payload = { session_id:'clip',prompt:'warehouse inventory' };
+    assert.ok(added(f.hook('session-start','claude',payload)).length <= 60);
+    assert.match(f.hook('user-prompt-submit','claude',payload).stdout,/Verify warehouse/);
+    writeFileSync(path.join(f.data,'config.json'),JSON.stringify({ lookup:{first_prompt:false,adaptive:true} }));
+    assert.equal(f.hook('user-prompt-submit','claude',{...payload,session_id:'disabled'}).stdout,'');
+  } finally { rmSync(f.home,{recursive:true,force:true}); }
+});
+
 test('a failed tool call brings the approved lesson whose error line matches, and only that', () => withEngine((f) => {
   f.lesson('build', 'Check the build target.', { extra: '\n## Error signature\nerror TS2550: Property findLast does not exist\n' });
   f.lesson('link', 'Check the linker flags.', { status: 'proposed', extra: '\n## Error signature\nerror LNK2019: unresolved external symbol main\n' });
@@ -250,9 +315,16 @@ test('a lesson reaches agents only after a person approves it', () => withEngine
   assert.match(f.hook('first-turn', 'opencode', { session_id: 'p2', ...prompt }).stdout, /rollback script/);
   // Seen again: no second file. Rejected: not proposed again.
   assert.equal(JSON.parse(f.run(['lesson', 'add', 'Undo migrations through the rollback script!', '--project', 'shop']).stdout).renewed.length, 1);
-  assert.equal(f.run(['lesson', 'reject', id]).status, 0);
-  assert.equal(JSON.parse(f.run(['lesson', 'add', 'Undo migrations through the rollback script', '--project', 'shop']).stdout).rejected[0].reason, 'previously_rejected');
-  assert.doesNotMatch(f.hook('first-turn', 'opencode', { session_id: 'p3', ...prompt }).stdout, /rollback script/);
+  const file = JSON.parse(added1.stdout).proposed[0].file.replace('~', f.home);
+  const before = readFileSync(file, 'utf8');
+  assert.equal(f.run(['lesson', 'reject', id]).status, 1);
+  assert.equal(readFileSync(file, 'utf8'), before);
+  const opposite = 'Never undo migrations through the rollback script';
+  const other = JSON.parse(f.run(['lesson', 'add', opposite]).stdout).proposed[0];
+  assert.equal(other.similar_to, id);
+  assert.equal(f.run(['lesson', 'reject', other.id]).status, 0);
+  assert.equal(JSON.parse(f.run(['lesson', 'add', opposite]).stdout).rejected[0].reason, 'previously_rejected');
+  assert.match(f.hook('first-turn', 'opencode', { session_id: 'p3', ...prompt }).stdout, /rollback script/);
 }, { session: { lessons_chars: 4500 } }));
 
 test('a lesson added outside any project is refused with a way forward, not filed under an odd name', () => {
@@ -285,6 +357,182 @@ test('the demo shows a real lesson for every question and never touches the less
   assert.equal(existsSync(f.index), false);
 }));
 
+function decide(f, id, change = '') {
+  return f.inProcess(`
+    const terminal = require(${JSON.stringify(path.join(ROOT, 'lib/terminal.cjs'))});
+    terminal.atTerminal = () => true;
+    terminal.confirmed = (question) => { console.log(question); ${change} return true; };
+    process.exitCode = require(${JSON.stringify(path.join(ROOT, 'lib/lesson-cli.cjs'))}).main(['approve', process.argv[1]]);
+  `, id);
+}
+
+test('only a reviewed rule in its scope can renew, even when filenames or ids collide', () => {
+  const f = fixture({ session: { lessons_chars: 4500 } });
+  try {
+    const add = (rule, scope = []) => JSON.parse(f.run(['lesson', 'add', rule, ...scope]).stdout);
+    const rule = 'Keep backup records for > 30 days';
+    const first = add(rule).proposed[0];
+    assert.equal(decide(f, first.id).status, 0);
+    assert.equal(add(rule.replace('30', '٣٠')).renewed[0].id, first.id);
+    for (const variant of ['Keep backup records for > ٩٠ days', 'Never ' + rule, rule.replace('>', '<'), rule.replace('days', 'hours'), rule + ' on v2.1', rule + ' on v2.2']) {
+      const other = add(variant).proposed[0];
+      assert.notEqual(other.id, first.id);
+      assert.equal(other.similar_to, first.id);
+      if (variant.includes('٩٠')) {
+        const preview = decide(f, other.id, 'return false;');
+        assert.match(preview.stdout, /٩٠ days[\s\S]*Compare with .*30 days/);
+        assert.equal(preview.status, 1);
+      }
+    }
+    const global = add('Keep server logs for 30 days', ['--global']).proposed[0];
+    const file = global.file.replace('~', f.home);
+    const before = readFileSync(file, 'utf8');
+    assert.ok(add('Keep server logs for 30 days').proposed.length);
+    assert.equal(readFileSync(file, 'utf8'), before);
+    const shown = f.hook('session-start', 'claude').stdout;
+    assert.match(shown, /30 days/);
+    assert.doesNotMatch(shown, /٩٠|Never|hours|server logs/);
+  } finally { rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('only one approved revision reaches hooks and search, even with an old index', () => withEngine((f) => {
+  const add = (days, ...args) => JSON.parse(f.run(['lesson', 'add', `Undo backups after ${days} days`, ...args]).stdout);
+  const old = add(30, '--topic', 'ops/backup').proposed[0];
+  assert.equal(decide(f, old.id).status, 0);
+  assert.equal(f.find('undo').hits[0].id, old.id);
+  const edit = days => add(days, '--supersedes', old.id).proposed[0];
+  assert.equal(add(90, '--global', '--supersedes', old.id).rejected[0].reason, 'invalid_predecessor');
+  assert.equal(f.run(['lesson','reject',edit(60).id]).status, 0);
+  const replacement = edit(90), competing = edit(120);
+  const session = () => f.hook('session-start','claude').stdout;
+  assert.match(session(), /30 days/);
+  assert.doesNotMatch(session(), /90 days|60 days/);
+  assert.equal(decide(f, replacement.id).status, 0);
+  assert.equal(decide(f, competing.id).status, 1);
+  assert.match(session(), /90 days/);
+  assert.doesNotMatch(session(), /30 days|120 days/);
+  assert.deepEqual(f.find('undo').hits.filter(h=>h.status==='approved').map(h=>h.id), [replacement.id]);
+  assert.equal(add(30).rejected[0].id, replacement.id);
+  const rows = JSON.parse(f.run(['lesson','list','--status','all','--json']).stdout).lessons;
+  assert.equal(rows.find(r=>r.id===old.id).status, 'superseded');
+  assert.equal(rows.find(r=>r.id===replacement.id).version, 2);
+  writeFileSync(path.join(f.data,'config.json'), '{"semantic":{"enabled":false}}');
+  assert.ok(!f.find('undo').hits.some(h=>h.id===old.id));
+}, {session:{lessons_chars:4500}}));
+
+test('expiry is opt-in at approval, separate from repeat counts and rejection suppression', t => {
+  const f = fixture();
+  t.after(() => rmSync(f.home, {recursive:true,force:true}));
+  const check = f.inProcess(`
+    const assert = require('node:assert/strict');
+    const cli = require(${JSON.stringify(path.join(ROOT,'lib/lesson-cli.cjs'))});
+    const lib = require(${JSON.stringify(path.join(ROOT,'lib/lessons.cjs'))});
+    const fs = require('node:fs');
+    const item = {project:'shop',rule:'Keep backups for thirty days'};
+    const id = cli.proposeOne(item,'2025-01-01').proposed.id;
+    cli.setStatus(id,'approved','2025-01-01');
+    const permanent = lib.readLessons()[0].meta;
+    assert.equal(permanent.expires,undefined);
+    assert.equal(lib.effectiveStatus(permanent,'2025-07-01'),'approved');
+    const configure = expiry_days => fs.writeFileSync(process.env.ZAKERA_HOME+'/config.json', JSON.stringify({lesson:{expiry_days}}));
+    for (const invalid of [0,-1,1.5,'30']) { configure(invalid); assert.throws(()=>cli.status(),/expiry_days/); }
+    configure(7);
+    const other = {...item,rule:'Keep receipts for a week'};
+    const next = cli.proposeOne(other,'2025-02-01').proposed.id;
+    cli.setStatus(next,'approved','2025-02-10');
+    cli.proposeOne(other,'2025-02-16');
+    const timed = lib.readLessons().find(l=>l.meta.id===next).meta;
+    assert.equal(timed.expires,'2025-02-17');
+    assert.equal(lib.effectiveStatus(timed,'2025-02-18'),'expired');
+    const rejected = {...item,rule:'Reject all claims on Monday'};
+    cli.setStatus(cli.proposeOne(rejected,'2025-01-01').proposed.id,'rejected','2025-01-01');
+    assert.equal(cli.proposeOne(rejected,'2025-06-30').rejected,'previously_rejected');
+    assert.ok(cli.proposeOne(rejected,'2025-07-01').proposed);
+  `);
+  assert.equal(check.status,0,check.stderr);
+});
+
+test('stale decisions fail and approval starts a fresh window for an old proposal', () => {
+  const f = fixture({ semantic: { enabled: false }, session: { lessons_chars: 4500 } });
+  try {
+    const front = 'expires: 2000-01-01\n';
+    const file = f.lesson('old', 'Verify inventory before dispatch', { status: 'proposed', front });
+    const counts = () => JSON.parse(f.run(['lesson', 'status']).stdout).counts;
+    assert.equal(counts().expired, 1);
+    assert.match(f.run(['lesson', 'list', '--status', 'expired']).stdout, /L-old/);
+    assert.equal(f.find('inventory').hits.length, 0);
+    const stale = decide(f, 'L-old', `require('node:fs').appendFileSync(${JSON.stringify(file)}, 'changed');`);
+    assert.equal(stale.status, 1, stale.stderr);
+    assert.match(stale.stderr, /review it again/);
+    const approved = decide(f, 'L-old');
+    assert.equal(approved.status, 0, approved.stderr);
+    assert.match(approved.stdout, /global.*2000-01-01/);
+    assert.equal(counts().approved, 1);
+    assert.equal(f.find('inventory').hits[0].status, 'approved');
+    assert.match(f.hook('session-start', 'claude').stdout, /inventory/);
+    f.lesson('old', 'Verify inventory before dispatch', { front });
+    assert.equal(f.run(['lesson', 'add', 'Verify inventory before dispatch', '--global']).status, 0);
+    assert.equal(counts().proposed, 1);
+    assert.doesNotMatch(f.hook('session-start', 'claude').stdout, /inventory/);
+  } finally { rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('manual, stdin and file proposals redact before naming or reporting', () => {
+  const f = fixture();
+  try {
+    const secret = JSON.stringify({ password: 'FakeCanary one "FakeTail" two', token: 'FakeToken' });
+    const item = { project: 'shop', rule: 'Rotate credentials ' + secret, source: secret, root_cause: secret,
+      what_happened: secret, evidence: secret, error_signature: secret };
+    const payload = JSON.stringify({ lessons: [item, { ...item, rule: 'Broken password="FakeCanary' }] });
+    const input = path.join(f.home, 'input.json');
+    writeFileSync(input, payload);
+    const results = [f.run(['lesson', 'add', 'Check credentials ' + secret, '--cause', secret]),
+      f.run(['lesson', 'propose', '--stdin'], payload), f.run(['lesson', 'propose', '--file', input])];
+    for (const result of results) {
+      assert.equal(result.status, 0, result.stderr);
+      assert.doesNotMatch(result.stdout + result.stderr, /Fake/i);
+    }
+    assert.match(results[1].stdout, /remove_unsafe_secret/);
+    const dir = path.join(f.lessons, 'shop');
+    assert.equal(readdirSync(dir).length, 2);
+    for (const name of readdirSync(dir)) {
+      const saved = readFileSync(path.join(dir, name), 'utf8');
+      assert.doesNotMatch(name + saved, /Fake/i);
+      assert.match(saved, /\[REDACTED\]/);
+    }
+  } finally { rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('Arabic redaction protects synthetic contacts and passwords in proposals and search', () => {
+  const f = fixture({ semantic: { enabled: false } });
+  try {
+    const phones = ['٠١٢٣٤٥٦٧٨٩٠', '+۹۸ ۹۱۲ ۳۴۵ ۶۷۸۹', '01٢٣٤٥٦٧٨٩٠'];
+    const details = `هاتف ${phones.join('، هاتف ')}؛ كلمة المرور: "Fake Arabic words \\"quoted\\" tail"; password='Fake English tail'`;
+    const controls = 'تواريخ ٢٠٢٦-٠١-٣٠ و ۲۰۲۶-۰۲-۲۸، version ١.٢.٣ و port ٨٠٨٠';
+    const items = [
+      { project: 'shop', rule: 'Protect synthetic contact information', what_happened: details, evidence: controls },
+      { project: 'shop', rule: 'Reject malformed Arabic assignment', what_happened: 'كلمة المرور="Fake unfinished' },
+      { project: 'shop', rule: 'Reject missing Arabic assignment', what_happened: 'كلمة المرور=' },
+    ];
+    const result = f.run(['lesson', 'propose', '--stdin'], JSON.stringify({ lessons: items }));
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal((result.stdout.match(/remove_unsafe_secret/g) || []).length, 2);
+    const dir = path.join(f.lessons, 'shop');
+    const files = readdirSync(dir);
+    assert.equal(files.length, 1);
+    const saved = readFileSync(path.join(dir, files[0]), 'utf8');
+    const search = f.run(['search', 'Protect synthetic contact information', '--json']);
+    assert.equal(search.status, 0, search.stderr);
+    assert.equal(JSON.parse(search.stdout).hits.length, 1);
+    for (const output of [result.stdout + result.stderr, saved, search.stdout + search.stderr]) {
+      for (const phone of phones) assert.ok(!output.includes(phone));
+      assert.doesNotMatch(output, /Fake|quoted|tail/i);
+    }
+    assert.match(saved, /\[REDACTED\]/);
+    assert.ok(saved.includes(controls));
+  } finally { rmSync(f.home, { recursive: true, force: true }); }
+});
+
 test('reviewing lessons needs a terminal, and says so when nothing waits', () => {
   const f = fixture();
   try {
@@ -314,6 +562,58 @@ test('the Arabic word search ignores vowel marks and never matches inside a long
     assert.deepEqual(f.names(f.find('عمل جديد')), []);
     assert.deepEqual(f.names(f.find('للطلبات')), ['client']);
   } finally { rmSync(f.home, { recursive: true, force: true }); }
+});
+
+test('a weak bare match needs support, without hiding exact errors or changing the raw exam', () => {
+  const f = fixture();
+  try {
+    f.lesson('audit', 'Keep audit logs for ninety days.', { what: '-', extra: '\n## Error signature\nAudit write failed at commit\n' });
+    f.lesson('other', 'Rotate certificates before expiry.', { project: 'other' });
+    const check = f.inProcess(`
+      const assert = require('node:assert/strict');
+      const semantic = require(${JSON.stringify(path.join(ROOT,'lib/semantic.cjs'))});
+      const { search } = require(${JSON.stringify(path.join(ROOT,'lib/search.cjs'))});
+      let score = 0.48;
+      semantic.meaningScores = (_, docs) => ({ state: 'ok', scores: new Map(docs.map(d => [d.file, d.project === 'other' ? 0.9 : score])) });
+      const find = (q, options) => search(q, { project: 'shop', ...options }).hits.map(h => h.id);
+      const question = 'بنحتفظ بالنسخ الاحتياطية قد إيه؟';
+      assert.deepEqual(find(question), []);
+      assert.deepEqual(find(question, { minScore: 0 }), ['L-audit']);
+      assert.deepEqual(find('audit retention'), ['L-audit']);
+      assert.deepEqual(find('Audit write failed at commit'), ['L-audit']);
+      score = 0.54;
+      assert.deepEqual(find('بنحتفظ بسجلات التدقيق قد إيه؟'), ['L-audit']);
+      score = 0.48;
+      const fs = require('node:fs');
+      const file = process.argv[1];
+      fs.writeFileSync(file, fs.readFileSync(file,'utf8').replace('## What happened\\n-', '## What happened\\nOld reports were missing.'));
+      assert.deepEqual(find('Where did historic reports go?'), ['L-audit']);
+    `, path.join(f.lessons, 'global', 'audit.md'));
+    assert.equal(check.status, 0, check.stderr);
+  } finally { rmSync(f.home, { recursive:true, force:true }); }
+});
+
+test('mixed requests retain negatives, identifiers and exact constraints without changing displayed text', () => {
+  const words = require('../lib/words.cjs');
+  assert.equal(words.fold('إعدادات رجّع ٣٠'), 'اعدادات رجع 30');
+  for (const term of ['مش','بلاش','ما']) assert.ok(words.termsFor(term + ' تعملش rollback').includes(term));
+  assert.deepEqual(words.termsFor('عايز أعمل rollback للـmigration').slice(-2), ['rollback','migration']);
+  assert.ok(words.termsFor('والملف/pkg-name').includes('والملف/pkg-name'));
+  const f = fixture({ semantic: { enabled:false } });
+  try {
+    f.lesson('right','انتظر 30 ثانية في بيئة الإنتاج', { front:'version: 2\npinned: true\n' });
+    f.lesson('wrong','انتظر 90 ثانية في بيئة الإنتاج');
+    f.lesson('minutes','انتظر 30 دقيقة في بيئة الإنتاج');
+    f.lesson('testing','انتظر 30 ثانية في بيئة الاختبار');
+    const result = f.find('انتظر ٣٠ ثانية في بيئة الإنتاج', ['--explain']);
+    assert.deepEqual(f.names(result), ['right']);
+    assert.match(result.hits[0].snippet, /30 ثانية/);
+    assert.equal(result.hits[0].explanation.version, 2);
+    assert.equal(result.hits[0].explanation.match, 'words');
+    f.lesson('rollback','Run rollback before the migration');
+    assert.deepEqual(f.names(f.find('عايز أعمل rollback للـmigration')), ['rollback']);
+    assert.deepEqual(f.names(f.find('الـmigration نجحت امبارح')), []);
+  } finally { rmSync(f.home, { recursive:true, force:true }); }
 });
 
 test('a lesson file with a byte-order mark or Windows line ends is read, and the same rule gets one id', () => {
@@ -394,6 +694,19 @@ test('status tells a switched-off search from a broken setting, and rebuild keep
     assert.equal(existsSync(f.index), true);
     assert.deepEqual(JSON.parse(f.run(['status']).stdout).reason_codes, ['engine_down']);
   });
+});
+
+test('an exam with a missing required group or target cannot pass', () => {
+  const f = fixture();
+  try {
+    const file = path.join(f.home,'sample.json');
+    for (const items of [[], [{ set:'questions', lesson:'missing', q:'undo' }]]) {
+      writeFileSync(file, JSON.stringify({ pass:{questions:0.9}, items }));
+      const run = f.run(['exam',file]);
+      assert.equal(run.status,2);
+      assert.equal(JSON.parse(run.stdout).status,'invalid_sample');
+    }
+  } finally { rmSync(f.home, {recursive:true,force:true}); }
 });
 
 test('the exam refuses a cut-off that blocks the automatic answers', () => withEngine((f) => {

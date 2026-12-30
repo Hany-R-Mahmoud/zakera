@@ -21,6 +21,8 @@ jobs:
           node-version: 22
       - if: runner.os != 'Windows'
         run: npm test
+      - if: runner.os == 'Linux'
+        run: node exam/check-results.cjs
       - if: runner.os == 'Windows'
         run: node --test test/portable.test.cjs
 
@@ -39,7 +41,11 @@ jobs:
         run: |
           test "$GITHUB_REF_NAME" = "v$(node bin/zakera.cjs version)"
           grep -Fx "RELEASE=\"${GITHUB_REF_NAME#v}\"" install.sh
-          git archive --format=tar.gz -o zakera.tar.gz HEAD LICENSE README.md package.json bin docs engine exam integrations lib install.sh uninstall.sh
+          stage="$(mktemp -d)"
+          trap 'rm -rf "$stage"' EXIT
+          git archive --format=tar HEAD LICENSE README.md CONTRIBUTING.md package.json bin docs/agents.md docs/ui.md 'docs/images/*.svg' engine/start.sh exam/exam.json exam/holdout.json exam/lessons integrations lib ui install.sh uninstall.sh | tar -xf - -C "$stage"
+          node "$stage/lib/install-paths.cjs" package-docs
+          tar -czf zakera.tar.gz -C "$stage" .
           sha256sum zakera.tar.gz | cut -d ' ' -f 1 > zakera.tar.gz.sha256
       - name: Publish release assets
         env:

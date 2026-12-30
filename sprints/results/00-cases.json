@@ -1,0 +1,14 @@
+[
+  ["msa","Refunds go back to the original card.","إلى أي بطاقة يُعاد المبلغ المسترد؟","أين يُحفظ رصيد الهدية؟",null],
+  ["msa","Erase abandoned baskets after seven days.","متى نحذف السلال المتروكة؟","متى نحذف الحسابات الخاملة؟",null],
+  ["msa","Only warehouse supervisors may approve damaged stock.","من يعتمد البضائع التالفة؟","من يعتمد إجازات العاملين؟",null],
+  ["en","احتفظ بفواتير الموردين لمدة خمس سنوات.","How long do we keep supplier invoices?","How long do we keep employee contracts?",null],
+  ["en","أوقف التوصيل عند إغلاق الطريق بسبب السيول.","Should deliveries continue when floods close the road?","Should pickups continue during a strike?",null],
+  ["en","أرسل رمز استلام الطرد برسالة نصية.","How is the parcel pickup code sent?","How is the password reset link sent?",null],
+  ["mixed","Invalidate the cache after a catalog import.","أمسح الـcache إمتى بعد الـimport بتاع الكتالوج؟","أمسح الـcache بعد تصدير التقارير؟",null],
+  ["mixed","Queue failed webhook deliveries in the retry queue.","الـwebhook فشل، أحطه في أنهي queue؟","الـwebhook نجح، أسجّله في أنهي جدول؟",null],
+  ["mixed","Use a feature flag for beta checkout.","أفعّل الـcheckout التجريبي بإيه في الكود؟","أفعّل الـcheckout العادي بإيه؟",null],
+  ["contrast","لا تنشر إصدار المتجر من فرع التجربة.","بلاش تنشر من فرع التجربة، إيه القاعدة؟","النشر مسموح من الفرع الرئيسي؟","يُسمح بنشر إصدار المتجر من الفرع الرئيسي بعد الموافقة."],
+  ["contrast","عند الخطأ 401 جدّد رمز الدخول.","أعمل إيه لو رجع 401؟","أعمل إيه لو رجع 403؟","عند الخطأ 403 أوقف الطلب وراجع الصلاحيات."],
+  ["contrast","لا تُعد محاولة السحب بعد 15 ثانية.","أعيد السحب بعد 15 ثانية؟","أعيد الاستعلام بعد 150 ثانية؟","أعد محاولة الاستعلام بعد 150 ثانية."]
+]

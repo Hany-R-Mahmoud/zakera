@@ -130,6 +130,72 @@ test('only the named agents are changed, and unknown names are refused', () => {
   } finally { f.done(); }
 });
 
+test('disconnect refuses to infer ownership from matching commands when the registry is missing', () => {
+  const file = '.claude/settings.json';
+  const f = fixture({ [file]: '{}' });
+  try {
+    assert.equal(f.run('connect', 'claude', '--yes').status, 0);
+    rmSync(f.file('.zakera/state/connections.json'));
+    const settings = JSON.parse(f.text(file));
+    const group = settings.hooks.SessionStart[0];
+    const owned = group.hooks[0];
+    const neighbors = [
+      { command: 'my-zakera hook session-start --runtime=claude' },
+      { command: '/elsewhere/zakera hook session-start --runtime=claude' },
+      { command: owned.command + ' && echo mine' },
+      { command: owned.command.replace('--runtime=claude', '--runtime=codex') },
+      { command: owned.command.replace('session-start', 'tool-failure') },
+    ];
+    group.hooks.push(...neighbors);
+    settings.hooks.Stop = [{ hooks: [owned] }];
+    writeFileSync(f.file(file), json(settings));
+    const before = f.text(file);
+    const result = f.run('disconnect', '--yes');
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /ownership record missing/);
+    assert.match(result.stdout, /--print/);
+    assert.equal(f.text(file), before);
+  } finally { f.done(); }
+});
+
+test('corrupt or manually edited connection ownership never changes settings', () => {
+  const f = fixture({ '.claude/settings.json': '{}' });
+  try {
+    assert.equal(f.run('connect', 'claude', '--yes').status, 0);
+    const file = f.file('.zakera/state/connections.json');
+    const original = f.text('.zakera/state/connections.json');
+    const before = f.text('.claude/settings.json');
+    for (const value of ['{', json([{ ...JSON.parse(original)[0], launcher: '/another/zakera' }])]) {
+      writeFileSync(file, value);
+      const result = f.run('disconnect', '--yes');
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /trusted backup|trusted.*backup/);
+      assert.equal(f.text('.claude/settings.json'), before);
+    }
+    writeFileSync(file, original);
+    writeFileSync(f.file('.claude/settings.json'), before.replace('--runtime=claude', '--runtime=claude --edited'));
+    const edited = f.text('.claude/settings.json');
+    const result = f.run('disconnect', '--yes');
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /edited/);
+    assert.equal(f.text('.claude/settings.json'), edited);
+  } finally { f.done(); }
+});
+
+test('a changed plugin blocks removal without editing other agent files', () => {
+  const f = fixture(EVERYONE);
+  try {
+    assert.equal(f.run('connect', 'amp', 'claude', '--yes').status, 0);
+    const file = WRITTEN[2];
+    const edited = f.text(file) + '// local change\n';
+    writeFileSync(f.file(file), edited);
+    const before = f.text('.claude/settings.json');
+    assert.notEqual(f.run('disconnect', '--yes').status, 0);
+    assert.equal(f.text(file), edited);
+    assert.equal(f.text('.claude/settings.json'), before);
+  } finally { f.done(); }
+});
+
 test('every agent has its manual section, and the files an agent gets match what the section says', () => {
   const f = fixture();
   try {

@@ -6,15 +6,45 @@ const path = require('node:path');
 
 const USAGE = `zakera <command>
 
+  Save approved project lessons and find them across languages.
+  Install from an authorized checkout with sh install.sh
+  Start in a project: remember "<rule>", review, then recall "<question>"
+  Example: recall "العميل اتخصم منه مرتين لما عدنا المحاولة"
+
+Daily use
+  remember "<rule>" [--approve]    propose, optionally review in a terminal
+  recall "<query>" | list [--status approved] | review
+  show|history <id> | edit <id> "<new rule>"
+  Use --project <name> or --global for scope, --json for non-interactive output
   demo                             three searches in sample lessons, to see it work
+
+Management
+  clean [--dry-run] [--semantic]    preview review candidates without changing files
+  review --due | review --candidate <key> [--defer YYYY-MM-DD | --ignore | --merge "<rule>"]
+  lesson pin|unpin|archive|restore <id>
+  lesson revert <id> --version <n> [--from <source-id>]
+  forget <id> | lesson purge <id>  move to trash or permanently erase a trashed version
+  export|import <directory>        transfer one scope as proposals
+  backup | restore <backup-id>     save or restore all local lessons
   connect [agent ...]              add zakera to the agents found on this machine (asks first)
+  connect|disconnect --skills [claude codex] [--dry-run]   manage only optional memory skills
+  skill <intent>                   read a skill request as JSON on stdin
+  ui [--port N] [--lang ar|en]     open the optional local browser UI (loopback only)
+  uninstall [--dry-run] [--yes] [--purge]   remove locally, keep data unless purge is confirmed
   disconnect [agent ...]           take it out again
 
   lesson add "<rule>"              propose a lesson for the project you are in (--global for all)
+    [--topic <key>] [--supersedes <id>]   propose a replacement; the old rule stays until approval
+  lesson migrate                   preview dated lessons; --apply <id> or --undo <backup-id> asks first
   lesson review                    approve or reject the lessons that wait for you
   lesson list|approve|reject|propose|expire|status
-  search "<query>" [--project p]   search the approved lessons by meaning
+  search "<query>" [--project p] [--explain]   search approved lessons and labelled proposals
 
+Privacy
+  Lessons stay local. Connected agents may send approved context to their provider.
+  Uninstall keeps lessons by default.
+
+Diagnostics
   doctor                           check the installation step by step
   status                           engine, index and lesson counts (exit 1 when degraded)
   rebuild                          drop the vector index and embed every lesson again
@@ -35,9 +65,11 @@ function doctor() {
   try { cfg = config.settings(); check(true, `settings ${config.short(config.configFile())}`); } catch (error) { check(false, '', String(error.message)); }
   check(fs.existsSync(config.lessonsRoot()), `lessons folder ${config.short(config.lessonsRoot())}`, `lessons folder missing: ${config.short(config.lessonsRoot())}`);
   const agents = require('../lib/connect.cjs').states();
-  const titles = (connected) => agents.filter((agent) => agent.connected === connected).map((agent) => agent.title).join(', ');
   // Not a failure: some people want zakera in one agent only.
-  process.stdout.write(`${titles(true) ? 'ok  ' : 'note'}  agents connected: ${titles(true) || 'none (zakera connect)'}${titles(false) ? `; not connected: ${titles(false)}` : ''}\n`);
+  for (const agent of agents) {
+    if (!agent.connected) process.stdout.write(`note  ${agent.title}: not registered or changed (zakera connect --dry-run)\n`);
+    else check(agent.responds, `${agent.title}: registered, launcher responds, real session untested`, `${agent.title}: registered, launcher failed, real session untested`);
+  }
   if (cfg && cfg.semantic.enabled === false) { process.stdout.write('ok    search by meaning is switched off; word search answers\n'); return failed ? 1 : 0; }
   const model = path.join(config.engineDir(), 'models', `${cfg?.semantic.model}.gguf`);
   check(fs.existsSync(model), `model file ${config.short(model)}`, `model file missing: ${config.short(model)} (run install.sh again)`);
@@ -59,13 +91,20 @@ function status() {
 function main(argv) {
   const [command, ...rest] = argv;
   switch (command) {
+    case 'remember': case 'recall': case 'list': case 'review': case 'clean':
+    case 'show': case 'history': case 'edit': case 'forget':
+    case 'export': case 'import': case 'backup': case 'restore':
+      return require('../lib/manage.cjs').main(argv);
     case 'hook': return require('../lib/agents.cjs').main(rest);
     case 'search': return require('../lib/search.cjs').main(rest);
     case 'lesson': return require('../lib/lesson-cli.cjs').main(rest);
     case 'exam': return require('../lib/exam.cjs').main(rest);
     case 'status': return status();
     case 'doctor': return doctor();
+    case 'skill': return require('../lib/skills.cjs').request(rest);
+    case 'ui': return require('../lib/ui.cjs').main(rest);
     case 'connect': return require('../lib/connect.cjs').main('add', rest);
+    case 'uninstall': return require('../lib/uninstall.cjs').main(rest);
     case 'disconnect': return require('../lib/connect.cjs').main('remove', rest);
     case 'demo': return require('../lib/exam.cjs').demo();
     case 'rebuild': { const result = require('../lib/semantic.cjs').rebuild(); process.stdout.write(`${JSON.stringify(result)}\n`); return result.status === 'degraded' ? 1 : 0; }
