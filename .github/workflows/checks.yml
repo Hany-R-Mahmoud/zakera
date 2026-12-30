@@ -39,7 +39,7 @@ jobs:
         run: |
           test "$GITHUB_REF_NAME" = "v$(node bin/zakera.cjs version)"
           grep -Fx "RELEASE=\"${GITHUB_REF_NAME#v}\"" install.sh
-          git archive --format=tar.gz -o zakera.tar.gz HEAD LICENSE README.md package.json bin docs engine exam integrations lib install.sh uninstall.sh
+          git archive --format=tar.gz -o zakera.tar.gz HEAD LICENSE README.md package.json bin docs engine exam integrations lib ui install.sh uninstall.sh
           sha256sum zakera.tar.gz | cut -d ' ' -f 1 > zakera.tar.gz.sha256
       - name: Publish release assets
         env:

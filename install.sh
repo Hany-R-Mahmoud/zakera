@@ -187,7 +187,7 @@ main() {
   done
   chmod 700 "$home"
   staging="$(mktemp -d "$home/.app.XXXXXXXX")"
-  cp -R "$here/bin" "$here/lib" "$here/exam" "$here/docs" "$here/integrations" "$here/package.json" "$here/uninstall.sh" "$staging/"
+  cp -R "$here/bin" "$here/lib" "$here/exam" "$here/docs" "$here/integrations" "$here/ui" "$here/package.json" "$here/uninstall.sh" "$staging/"
   previous=""
   if [ "$legacy" = 1 ]; then
     mkdir -p "$home/backups"

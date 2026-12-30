@@ -296,6 +296,20 @@ The six skill names start with `zakera-`. In Claude Code, invoke them with `/`, 
 the same terminal commands as manual memory management. Approval and forgetting still require a
 person in a terminal. See the [host paths, scope examples and CLI commands](docs/agents.md#optional-memory-skills).
 
+### Local web UI (optional)
+
+Start a temporary loopback-only UI in Arabic (RTL) or English (LTR) with no external assets or background daemon:
+
+```sh
+zakera ui
+zakera ui --lang en --project shop --no-open
+```
+
+It prints a one-time `http://127.0.0.1:<port>/#token=...` URL. Approvals, rejections, forgetting, restoring,
+purging, imports, and connection changes stay in the terminal and appear as pending steps until confirmed.
+Press `Ctrl+C` or click Close UI to stop only the UI server; the memory engine keeps running.
+See [design, security model and rollback](docs/ui.md).
+
 ### Transfer and recovery
 
 Use `zakera export ./rules --project shop` with a new directory. Each Markdown file carries the redacted rule, kind, ID and version information. Rejected and trashed lessons, evidence, settings and logs stay behind. Check the rules for private details before sharing. Run `zakera import ./rules --project shop` to preview counts and confirm. Use a flat directory of exported Markdown files. Links are refused. Imported rules become independent proposals with origin information. Duplicate rules are skipped and approval flags from files are ignored.
