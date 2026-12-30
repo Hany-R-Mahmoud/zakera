@@ -336,7 +336,11 @@ See [design, security model and rollback](docs/ui.md).
 
 Use `zakera export ./rules --project shop` with a new directory. Each Markdown file carries the redacted rule, kind, ID and version information. Rejected and trashed lessons, evidence, settings and logs stay behind. Check the rules for private details before sharing. Run `zakera import ./rules --project shop` to preview counts and confirm. Use a flat directory of exported Markdown files. Links are refused. Imported rules become independent proposals with origin information. Duplicate rules are skipped and approval flags from files are ignored.
 
-`zakera backup` saves all lesson files across scopes, including history and trash, under `$ZAKERA_HOME/backups/memory` (default `~/.zakera/backups/memory`). Keep the private directory and its signing key together. Only restore your own backups. Run `zakera restore BACKUP_ID` to replace the current store after confirmation. The command saves a recovery backup first and prints its ID. Use that ID to undo the restore. SQLite is rebuilt locally when the engine is available. If interrupted, check the most recent recovery file and use its filename without the extension. Uninstall with `--purge` removes backups inside the installation directory. External lesson stores and exports outside it survive.
+`zakera backup` saves all lesson files across scopes, including history and trash, under `$ZAKERA_HOME/backups/memory` (default `~/.zakera/backups/memory`). Keep the private directory and its signing key together. Only restore your own backups. Uninstall with `--purge` removes backups inside the installation directory. External lesson stores and exports outside it survive.
+
+`zakera restore BACKUP_ID` replaces all scopes after confirmation. If the store is busy or changed while you were deciding, review the latest lessons and retry. Otherwise Zakera saves a recovery backup before replacing lessons. Keep the printed recovery ID to undo a successful restore. SQLite is rebuilt locally when the engine is available.
+
+If a write fails after lessons changed, Zakera tries to undo each change and reports whether rollback was complete. If rollback was incomplete or the process stopped unexpectedly, preserve the current files and check the backup contents before restoring again. A restore replaces later edits too. Don't choose a backup by its timestamp alone.
 
 ### Management JSON
 

@@ -226,6 +226,69 @@ test('revert proposes a new version, stale confirmation fails and purge never re
   assert.equal(run('list').lessons.length, 0);
 });
 
+test('restore refuses a stale preview without offering recovery or touching the index', t => {
+  const { run, confirm } = fixture(t);
+  run('remember', 'Store prices in cents', '--approve');
+  const { backup } = run('backup');
+  const dir = path.join(process.env.ZAKERA_HOME, 'backups', 'memory');
+  const index = path.join(process.env.ZAKERA_HOME, 'state', 'index.sqlite');
+  fs.mkdirSync(path.dirname(index), { recursive: true });
+  fs.writeFileSync(index, 'unchanged');
+  const files = fs.readdirSync(dir);
+  const revisions = () => lib.readLessons().map(l => [l.file, l.revision]);
+  const lock = path.join(process.env.ZAKERA_LESSONS, '.zakera-write.lock');
+  for (const change of [
+    () => run('remember', 'Do not share private receipts'),
+    () => fs.appendFileSync(lib.readLessons()[0].file, '\n'),
+    () => fs.unlinkSync(lib.readLessons()[0].file),
+    () => fs.writeFileSync(lock, 'other writer'),
+    () => false,
+  ]) {
+    let expected, cancelled;
+    confirm.mock.mockImplementationOnce(() => {
+      cancelled = change() === false;
+      expected = revisions();
+      return !cancelled;
+    });
+    const result = run('restore', backup);
+    assert.equal(result.status, cancelled ? 'cancelled' : 'conflict');
+    assert.equal(result.recovery, undefined);
+    assert.deepEqual(revisions(), expected);
+    assert.deepEqual(fs.readdirSync(dir), files);
+    assert.equal(fs.readFileSync(index, 'utf8'), 'unchanged');
+    if (fs.existsSync(lock)) fs.unlinkSync(lock);
+  }
+});
+
+test('restore compensates every changed file even if one rollback fails', t => {
+  const { run } = fixture(t);
+  for (const rule of ['Store prices in cents', 'Keep receipts private', 'Archive old invoices']) run('remember', rule);
+  const { backup } = run('backup');
+  const files = lib.readLessons().map(l => l.file);
+  const original = files.map(file => fs.readFileSync(file, 'utf8'));
+  const current = original.map(text => text + '\nUpdated\n');
+  const rename = fs.renameSync;
+  for (const partial of [false, true]) {
+    files.forEach((file, i) => fs.writeFileSync(file, current[i]));
+    let writes = 0;
+    const fault = t.mock.method(fs, 'renameSync', (from, to) => {
+      if (++writes === 3 || (partial && writes === 4)) throw Object.assign(Error('private path'), { code: 'ENOSPC' });
+      rename(from, to);
+    });
+    const result = run('restore', backup);
+    fault.mock.restore();
+    assert.equal(result.status, 'refused');
+    assert.equal(result.rollback, partial ? 'incomplete' : 'complete');
+    assert.equal(result.failure, 'ENOSPC');
+    assert.deepEqual(result.rollback_errors, partial ? ['ENOSPC'] : []);
+    assert.doesNotMatch(JSON.stringify(result), /private path/);
+    assert.deepEqual(files.map(file => fs.readFileSync(file, 'utf8')), [current[0], partial ? original[1] : current[1], current[2]]);
+    assert.equal(run('restore', result.recovery).status, 'success');
+    assert.deepEqual(files.map(file => fs.readFileSync(file, 'utf8')), current);
+    assert.deepEqual(fs.readdirSync(path.dirname(files[0])).sort(), files.map(f => path.basename(f)).sort());
+  }
+});
+
 test('private recovery, cross-home import, hostile links and duplicate imports', t => {
   const { run, tmp, home } = fixture(t);
   const original = run('remember','Store prices in cents', '--approve');
@@ -244,6 +307,7 @@ test('private recovery, cross-home import, hostile links and duplicate imports',
   assert.equal(run('restore', backup).status, 'refused');
   home('second');
   assert.equal(run('restore', backup).status, 'not_found');
+  assert.equal(fs.existsSync(path.join(process.env.ZAKERA_HOME, 'backups')), false);
   const file = path.join(dir, '0.md');
   fs.writeFileSync(file, fs.readFileSync(file,'utf8').replace('proposed','approved'));
   fs.symlinkSync(file, path.join(dir,'unsafe.md'));
