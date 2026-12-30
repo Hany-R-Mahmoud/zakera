@@ -54,6 +54,12 @@ pending. [Candidate results and open checks](sprints/remediation/p04-acceptance.
 
 ## Get started
 
+For a first trial, the examples below use **word search only** and leave agent
+settings alone. Have Node.js 22.5+ and Git installed first. No model is downloaded
+and no engine service is installed by these commands. If the installer prints an
+`export PATH=...` instruction, run it before continuing. Use a fresh installation
+folder, not an existing memory store; see the warning below before trying both versions.
+
 ### Published v0.1.1 (stable snapshot)
 
 This is the published snapshot, not the current development candidate. The snapshot
@@ -64,13 +70,18 @@ Use the commands supported by this exact release:
 git clone --branch v0.1.1 https://github.com/Hany-R-Mahmoud/zakera.git zakera-stable
 cd zakera-stable
 git rev-parse HEAD   # db22672ba7f352cfc305e18b703c3a68c9c29bc1 (published tag)
-sh install.sh
+sh install.sh --yes --no-engine --no-connect
 zakera version
+mkdir ../zakera-stable-example
+git -C ../zakera-stable-example init
+cd ../zakera-stable-example
 zakera lesson add "Make retried writes idempotent with a request key"
 zakera lesson review
+zakera search "idempotent"
 zakera search "العميل اتخصم منه مرتين لما عدنا المحاولة"
-zakera lesson list
-sh uninstall.sh      # keeps lessons, settings and backups
+zakera lesson list --status approved
+sh ../zakera-stable/install.sh --yes --no-engine --no-connect  # reinstall, keep lessons
+sh ../zakera-stable/uninstall.sh      # keeps lessons, settings and backups
 ```
 
 ### Development candidate (main or an explicitly reviewed commit)
@@ -82,18 +93,33 @@ For reproducibility, check `zakera version --build` after installing or updating
 git clone https://github.com/Hany-R-Mahmoud/zakera.git zakera-candidate
 cd zakera-candidate
 git rev-parse HEAD
-sh install.sh --dry-run
-sh install.sh
+sh install.sh --dry-run --no-engine --no-connect
+sh install.sh --yes --no-engine --no-connect
 zakera version
+zakera version --build
+mkdir ../zakera-candidate-example
+git -C ../zakera-candidate-example init
+cd ../zakera-candidate-example
 zakera remember "Make retried writes idempotent with a request key"
 zakera review
+zakera recall "idempotent"
 zakera recall "العميل اتخصم منه مرتين لما عدنا المحاولة"
 zakera list
-zakera ui
+sh ../zakera-candidate/install.sh --yes --no-engine --no-connect  # reinstall, keep lessons
+zakera ui             # optional foreground UI; stop with Ctrl-C before continuing
 zakera uninstall --dry-run
+zakera uninstall      # review the paths, then type yes; keeps lessons
 ```
 
-Run lesson commands inside a test project. Updating uses the installer from the
+The English query should find the approved rule. The Arabic query can return no
+match in word-only mode; it does not prove cross-language retrieval. For search by
+meaning, follow [Install](#install) to set up the engine and model, then explicitly
+set `semantic.enabled` to `true` in your installation's `config.json`: rerunning
+the installer without `--no-engine` preserves the earlier `false` setting.
+Review requires a terminal and your typed approval. The stable `lesson list`
+defaults to proposals, so the example selects approved lessons explicitly.
+
+The examples create separate test projects outside the program checkout. Updating uses the installer from the
 release or candidate checkout you intend to install, not both in succession.
 Back up the lessons first and preserve the correct version's uninstall instructions.
 The two installers share the default local install location; do not mix snapshots
