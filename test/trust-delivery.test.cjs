@@ -14,6 +14,21 @@ const long = 'Always retain the full audit decision. ' + 'راجع السياق 
 const short = 'Use synthetic records only.';
 const sample = (rule, id, pinned) => ({file:'/tmp/' + id + '.md',project:'global',rule,meta:{id,kind:'decision',pinned:String(pinned),status:'approved'}});
 
+test('F04: empty project header and invitation fit completely within the budget', t => {
+  t.mock.method(lessons,'resolveProject',()=>({project:'fixture',source:'fixture'}));
+  t.mock.method(lessons,'readLessons',()=>[]);
+  const cfg = JSON.parse(JSON.stringify(config.DEFAULTS));
+  cfg.session.invite = true;
+  t.mock.method(config,'settings',()=>cfg);
+  const header = '[zakera] project: fixture (fixture, codex). No approved lessons yet.';
+  const invite = 'If this session teaches something worth keeping (a mistake, a fix, a decision), propose it: zakera lesson add "<rule>" --what "<what happened>". The owner approves it later.';
+  for (const [cap, expected] of [[20,''],[header.length-1,''],[header.length,header],
+    [header.length+invite.length,header],[header.length+invite.length+1,header+'\n'+invite]]) {
+    cfg.session.total_chars = cap;
+    assert.equal(session.build('/tmp','codex').text,expected);
+  }
+});
+
 test('T02: startup emits complete ranked rules, not a clipped qualifier or a lower-ranked substitute', t => {
   t.mock.method(lessons,'resolveProject',()=>({project:'global',source:'fixture'}));
   t.mock.method(lessons,'readLessons',()=>[sample(long,'long',true),sample(short,'short',false)]);
