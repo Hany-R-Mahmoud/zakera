@@ -35,7 +35,13 @@ section below for one agent with your real path filled in.
 The hook reads the agent's JSON payload on stdin (`cwd`, `prompt`, `session_id`, `error`). It never fails the
 agent's turn: on any problem it prints nothing and exits 0.
 
-What was tried, so you know what to expect:
+### Verification on the release candidate
+
+Codex and Claude Code hook payloads were exercised locally with synthetic sessions. Codex skill
+discovery was checked through the app server. The optional Codex skill `$zakera-memory-ui` launches
+`zakera ui --open` on macOS. Live cross-host skill invocation is pending. OpenCode, Kilo and Amp
+callbacks were simulated. Cursor, Kimi, Qwen, Hermes, Antigravity, Command Code and Grok have
+adapter checks only. The following usage notes refer to earlier setups.
 
 - **Claude Code and Codex**: used daily in real sessions.
 - **Cursor, Antigravity, Kimi, Qwen, Hermes, Command Code, OpenCode, Kilo, Amp, Grok**: the output shape is

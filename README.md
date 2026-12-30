@@ -3,17 +3,38 @@
   <img alt="zakera: approved lessons for every coding agent, found by meaning, all on your Mac" src="docs/images/hero-light.svg">
 </picture>
 
-Your coding agent makes a mistake, you correct it, and next week another agent makes it again. **Zakera**
-(ذاكرة, "memory") keeps the lesson. You approve it once, and Claude Code, Codex, Cursor and nine other agents get
-it when it matters, even when the question is in Arabic and the lesson is in English.
+**Zakera** keeps approved project decisions and fixes in local Markdown files. Ask
+“العميل اتخصم منه مرتين لما عدنا المحاولة” and it can find “Make retried writes idempotent with a request key.”
+Delivery depends on the [agent integration](docs/agents.md).
+
+## Get started
+
+Use a GitHub account with access to this private repository. The published v0.1.1 predates this candidate.
+For the candidate, run the installer from this checkout. The clone command below retrieves the published source.
 
 ```bash
-git clone https://github.com/Hany-R-Mahmoud/zakera.git
+git clone --branch v0.1.1 https://github.com/Hany-R-Mahmoud/zakera.git
 cd zakera
+sh install.sh --dry-run
 sh install.sh
 ```
 
-The release installer supports macOS and Linux. Windows can run the command-line word search from a checkout.
+In a project folder with the candidate installed, propose a rule, review it in a terminal and search for it.
+
+```sh
+zakera remember "Make retried writes idempotent with a request key"
+zakera review
+zakera recall "العميل اتخصم منه مرتين لما عدنا المحاولة"
+zakera list
+zakera ui
+zakera uninstall --dry-run
+```
+
+Use `zakera uninstall` to remove the program and keep your lessons. Approved rules can be sent
+to your agent provider as context. [Manage memory](#manage-memory) · [Removal](#uninstall) ·
+[Privacy](#privacy-and-limits) · [Validation results](sprints/results/10-readiness.md) · [Contributing](CONTRIBUTING.md)
+
+The installer targets macOS and Linux. Windows verification is pending.
 [What the installer does](#install) ·
 [Undo it](#uninstall)
 
@@ -26,15 +47,15 @@ The release installer supports macOS and Linux. Windows can run the command-line
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/meaning-dark.svg">
-  <img alt="A question in Egyptian Arabic finds a lesson written in English. Matching words finds the right lesson for 20 of 24 English questions and 0 of 24 Egyptian Arabic ones; search by meaning finds 24 of 24 in both." src="docs/images/meaning-light.svg">
+  <img alt="Default search found 24 of 24 English targets and 23 of 24 Egyptian Arabic targets. Word search found 20 and zero respectively." src="docs/images/meaning-light.svg">
 </picture>
 
 A small embedding model on your Mac compares what you ask with what the lessons say. When the model is asleep,
 slow or switched off, the same commands answer by matching words. An agent waits about three seconds at most.
 
-The picture shows the zero-threshold exam. With the default search threshold of 0.43, the model found
+With the default search threshold of 0.43, the model found
 23 of 24 Egyptian Arabic targets and 24 of 24 English targets among the first three. It returned a lesson
-for 3 of 24 unrelated requests and 3 of 9 close distractors. [Development results](sprints/results/05-final.md)
+for 3 of 24 unrelated requests and 3 of 9 close distractors. [Measured results](sprints/results/10-summary.md)
 include the word-only fallback and threshold simulation.
 
 Use `zakera search "rollback" --explain --json` for the scope, version, match type, rank reason and ID.
@@ -209,7 +230,7 @@ Engine setup and agent installation still require work on Windows.
 | `--no-service` | Do not start the engine at login |
 | `--no-engine` | Word search only: no model, no engine |
 
-With the one-line command, options go after `sh -s --`, for example `… | sh -s -- --no-engine`.
+Use `sh install.sh --skills` to opt in to memory skills.
 
 You need about 350 MB of disk.
 
@@ -291,7 +312,8 @@ zakera connect --skills claude codex
 zakera disconnect --skills claude codex
 ```
 
-The six skill names start with `zakera-`. In Claude Code, invoke them with `/`, for example
+The six shared skill names start with `zakera-`. Codex also offers `$zakera-memory-ui` on an explicit skills install.
+In Claude Code, invoke skills with `/`, for example
 `/zakera-recall`. In Codex, mention them with `$`, for example `$zakera-recall`. The skills use
 the same terminal commands as manual memory management. Approval and forgetting still require a
 person in a terminal. See the [host paths, scope examples and CLI commands](docs/agents.md#optional-memory-skills).

@@ -43,7 +43,8 @@ test('optional skills survive upgrades safely and uninstall preserves edits and 
   assert.match(fs.readFileSync(owned,'utf8'),/name: zakera-recall/);
   const skillRegistry = path.join(f.data,'state/skills.json');
   const original = fs.readFileSync(skillRegistry,'utf8');
-  assert.equal(JSON.parse(original).length,11);
+  assert.equal(JSON.parse(original).length,12);
+  assert.match(fs.readFileSync(path.join(f.home,'.agents/skills/zakera-memory-ui/SKILL.md'),'utf8'),/ui --open/);
   ok(f.cli(['connect','--skills','--yes']));
   assert.equal(fs.readFileSync(skillRegistry,'utf8'),original);
   fs.appendFileSync(edited,'\nMy changes');

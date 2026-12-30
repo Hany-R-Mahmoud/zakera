@@ -6,6 +6,11 @@ const path = require('node:path');
 
 const USAGE = `zakera <command>
 
+  Save approved project lessons and find them across languages.
+  Install from an authorized checkout with sh install.sh
+  Start in a project: remember "<rule>", review, then recall "<question>"
+  Example: recall "العميل اتخصم منه مرتين لما عدنا المحاولة"
+
 Daily use
   remember "<rule>" [--approve]    propose, optionally review in a terminal
   recall "<query>" | list [--status approved] | review
@@ -34,6 +39,10 @@ Management
   lesson review                    approve or reject the lessons that wait for you
   lesson list|approve|reject|propose|expire|status
   search "<query>" [--project p] [--explain]   search approved lessons and labelled proposals
+
+Privacy
+  Lessons stay local. Connected agents may send approved context to their provider.
+  Uninstall keeps lessons by default.
 
 Diagnostics
   doctor                           check the installation step by step

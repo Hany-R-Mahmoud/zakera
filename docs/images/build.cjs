@@ -52,7 +52,7 @@ const PICTURES = {
     ];
   }],
 
-  meaning: [1200, 648, 'A question in Egyptian Arabic finds a lesson written in English. Word search finds 0 of 24 such questions, search by meaning finds 24 of 24', () => {
+  meaning: [1200, 648, 'A question in Egyptian Arabic finds a lesson written in English. Word search finds 0 of 24 such questions, default search by meaning finds 23 of 24', () => {
     const dots = (x, y, right, fill) => Array.from({ length: 24 }, (_, i) => `<circle cx="${x + (i % 12) * 27}" cy="${y + Math.floor(i / 12) * 27}" r="9.5" fill="${i < right ? fill : 'none'}" stroke="${i < right ? fill : c.off}" stroke-width="2.5"/>`).join('');
     const cell = (x, y, right, fill) => dots(x, y, right, fill) + text(x + 330, y + 26, `${right}`, { size: 36, bold: true, fill: right ? c.ink : c.soft });
     return [
@@ -71,8 +71,8 @@ const PICTURES = {
       text(60, 356, 'Right lesson found, out of 24 questions', { size: 27, bold: true }),
       text(280, 404, 'Asked in English', { size: 22, fill: c.soft }), text(728, 404, 'Asked in Egyptian Arabic', { size: 22, fill: c.soft }),
       text(60, 462, 'Matching words', { size: 24 }), cell(290, 440, 20, c.soft), cell(738, 440, 0, c.soft),
-      text(60, 556, 'By meaning', { size: 24, bold: true }), cell(290, 534, 24, c.stamp), cell(738, 534, 24, c.stamp),
-      text(60, 616, 'Bundled exam: 24 sample lessons, right lesson among the first three. Run it yourself: zakera exam', { size: 18, fill: c.soft }),
+      text(60, 556, 'By meaning', { size: 24, bold: true }), cell(290, 534, 24, c.stamp), cell(738, 534, 23, c.stamp),
+      text(60, 616, 'Default search at 0.43 on 24 sample lessons. The exam also measures a zero cut-off.', { size: 18, fill: c.soft }),
     ];
   }],
 
@@ -97,7 +97,7 @@ const PICTURES = {
     ];
   }],
 
-  moments: [1200, 470, 'When an agent gets a lesson: at session start, with the first message, and after a failed tool call', () => {
+  moments: [1200, 470, 'When an agent gets a lesson: at session start, on the first request or adaptively, and after a failed tool call', () => {
     const at = (x, title, body, kind, say, lesson) => [
       `<circle cx="${x + 14}" cy="76" r="13" fill="${c.stamp}"/>`,
       text(x, 134, title, { size: 29, bold: true }), lines(x, 170, body, { size: 21, fill: c.soft, gap: 29 }),
@@ -109,31 +109,31 @@ const PICTURES = {
     return [
       `<path d="M74 76H1126" stroke="${c.line}" stroke-width="4"/>`,
       at(60, 'A session starts', ['The lessons of this project,', 'then the ones for all projects'], 'open', ['You open the shop project'], ['Prices are stored as', 'whole piastres']),
-      at(430, 'Your first message', ['The lessons that match', 'what you asked, by meaning'], 'say', ['“An old coupon still', 'gives a discount”'], ['Check discount codes again', 'on the server at payment']),
+      at(430, 'Matching requests', ['First message by default', 'Adaptive lookup is optional'], 'say', ['“An old coupon still', 'gives a discount”'], ['Check discount codes again', 'on the server at payment']),
       at(800, 'A tool call fails', ['The lesson that recorded', 'this exact error line'], 'error', ['error TS2550: Property', "'findLast' does not exist"], ['Set the build target', 'to ES2023']),
     ];
   }],
 
-  lesson: [1200, 330, 'The life of a lesson: proposed, approved by you, shown to agents, and expired after 180 days unless it is learned again', () => {
+  lesson: [1200, 330, 'The life of a lesson: proposed, approved by you, shown to agents, and active until archived, replaced or explicitly expired', () => {
     const stage = (x, w, title, body, o = {}) => box(x, 60, w, 128, o) + text(x + 22, 104, title, { size: 26, bold: true }) + lines(x + 22, 138, body, { size: 19, fill: c.soft, gap: 26 });
     return [
-      stage(40, 236, 'Proposed', ['by you or an agent;', 'no agent sees it yet'], { dash: '7 7' }), wire('M276 124 H392'), text(332, 108, 'yes', { size: 21, bold: true, middle: true, fill: c.stamp }),
+      stage(40, 236, 'Proposed', ['by you or an agent', 'awaiting review'], { dash: '7 7' }), wire('M276 124 H392'), text(332, 108, 'yes', { size: 21, bold: true, middle: true, fill: c.stamp }),
       stage(400, 260, 'Approved', ['a file you can read,', 'edit and move'], { stroke: c.stamp, width: 3 }), stamp(634, 70, 40), wire('M660 124 H732'),
-      stage(740, 180, 'In use', ['for 180 days, in', 'every agent']), wire('M920 124 H968'),
-      stage(976, 184, 'Expired', ['no longer shown;', 'the file stays']),
+      stage(740, 180, 'In use', ['no deadline', 'by default']), wire('M920 124 H968'),
+      stage(976, 184, 'Archived', ['by you', 'history stays']),
       wire('M158 188 V262 H392'), text(332, 246, 'no', { size: 21, bold: true, middle: true, fill: c.soft }),
-      box(400, 226, 340, 72, { fill: 'none', dash: '7 7' }), text(422, 270, 'Rejected: not proposed again', { size: 21, fill: c.soft }),
-      wire('M868 188 V234 H792 V196', { stroke: c.gold, head: 'g' }), text(800, 272, 'learned again: 180 days more', { size: 21, fill: c.soft }),
+      box(400, 226, 340, 72, { fill: 'none', dash: '7 7' }), text(422, 270, 'Rejected for 180 days', { size: 21, fill: c.soft }),
+      text(800, 272, 'Repeats keep the deadline', { size: 21, fill: c.soft }),
     ];
   }],
 
   // The words of a real run, shortened. Each part appears once and stays; with reduced motion all of it is there at once.
-  install: [1200, 692, 'Terminal: one install command, one question, the agents are connected, and the demo finds English lessons from Arabic questions', () => {
+  install: [1200, 692, 'Terminal: install from a local checkout, the agents are connected, and the demo finds English lessons from Arabic questions', () => {
     const out = []; let y = 92; let at = 0.2;
     const P = '#EEF1FF'; const S = '#A9B3DC'; const B = '#9AA7FF'; const G = '#FFC65C';
     const put = (value, fill = S, o = {}) => { out.push(`<g class="in" style="animation-delay:${at.toFixed(2)}s">${typeof value === 'string' ? text(44, y, value, { size: 19.5, mono: true, fill, bold: o.bold }) : value(y)}</g>`); y += o.gap || 29; at += o.wait ?? 0.12; };
     const pair = (label, value, fill, rtl) => (line) => text(66, line, label, { size: 19.5, mono: true, fill: S }) + (rtl ? text(622, line, value, { size: 23, fill, rtl: true, bold: true }) : text(160, line, value, { size: 19.5, mono: true, fill }));
-    put('$ curl -fsSL https://raw.githubusercontent.com/Hany-R-Mahmoud/zakera/main/install.sh | sh', P, { bold: true, gap: 42, wait: 0.9 });
+    put('$ sh install.sh', P, { bold: true, gap: 42, wait: 0.9 });
     put('This will:', P);
     put('  - put the program in ~/.zakera and the command in /opt/homebrew/bin');
     put('  - install with Homebrew: llama.cpp');

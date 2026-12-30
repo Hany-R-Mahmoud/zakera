@@ -123,7 +123,7 @@ test('UI journey: empty state, Egyptian proposal, redaction, search with model s
   assert.equal(tools.status, 200);
   const codex = tools.json.agents.find((a) => a.name === 'codex');
   assert.equal(codex.state, 'not_connected');
-  assert.equal(codex.skills.some((s) => s.intent === 'memory-ui'), false);
+  assert.equal(codex.skills.find(s => s.intent === 'memory-ui').state, 'not_installed');
   const data = await req(info.port, '/api/data?scope=shop', { headers: auth });
   assert.equal(data.status, 200);
   assert.equal(fs.existsSync(path.join(zakeraHome, 'state/index.sqlite')), false);

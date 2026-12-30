@@ -21,6 +21,8 @@ jobs:
           node-version: 22
       - if: runner.os != 'Windows'
         run: npm test
+      - if: runner.os == 'ubuntu-latest'
+        run: node exam/check-results.cjs
       - if: runner.os == 'Windows'
         run: node --test test/portable.test.cjs
 
