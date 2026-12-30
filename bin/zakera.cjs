@@ -76,7 +76,10 @@ function doctor() {
     const files=fs.readdirSync(backups,{withFileTypes:true}).filter(e=>e.isFile() && e.name.endsWith('.json'));
     const newest=files.map(e=>fs.statSync(path.join(backups,e.name)).mtimeMs).sort((a,b)=>b-a)[0];
     process.stdout.write(`note  memory backups: ${files.length} manifest(s), newest ${newest?new Date(newest).toISOString():'none'}; ${config.short(backups)}. Off-disk copy and restore not verified.\n`);
-  } catch { process.stdout.write('note  memory backup manifests unavailable; consider zakera backup before changes.\n'); }
+  } catch (error) {
+    const missing=error.code==='ENOENT';
+    process.stdout.write(`note  memory backups: ${missing?'0 manifest(s), newest none':'manifest count unavailable, newest unavailable'}; ${config.short(backups)}. Off-disk copy and restore not verified; consider zakera backup before changes.\n`);
+  }
   const agents = require('../lib/connect.cjs').states();
   // Not a failure: some people want zakera in one agent only.
   for (const agent of agents) {
@@ -125,6 +128,12 @@ function main(argv) {
     case 'version': process.stdout.write(`${require('../package.json').version}\n`); return 0;
     default: process.stdout.write(USAGE); return command && command !== 'help' && command !== '--help' ? 64 : 0;
   }
+}
+
+// A downstream preview consumer may close its pipe early. Only read-only diagnostics
+// may ignore that expected EPIPE; mutating commands and delivery callbacks retain their own semantics.
+if (process.argv[2]==='doctor' || (process.argv[2]==='integrity' && process.argv.length===3)) {
+  process.stdout.on('error',error=>{if(error.code!=='EPIPE') throw error;});
 }
 
 // node:sqlite needs Node 22.5; an older Node would fail later with a confusing message.

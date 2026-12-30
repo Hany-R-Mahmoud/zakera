@@ -101,3 +101,58 @@ test('T04: a modified enrolled successor cannot inject raw suppression against a
   assert.equal(read('victim').meta.status,'approved');
   assert.equal(integrity.trustedEdges(read('two')),false);
 });
+
+function diagnosticEnv(home) {
+  return { PATH:process.env.PATH, HOME:home, ZAKERA_HOME:home, ZAKERA_LESSONS:home,
+    XDG_CONFIG_HOME:path.join(home,'xdg-config'), XDG_DATA_HOME:path.join(home,'xdg-data'), XDG_CACHE_HOME:path.join(home,'xdg-cache'),
+    ZAKERA_ENGINE_SOCKET:path.join(home,'no-engine.sock') };
+}
+const cli=path.resolve(__dirname,'../bin/zakera.cjs');
+const {spawnSync,spawn}=require('node:child_process');
+test('T07: default integrity preview delivers metadata only and does not modify the store',t=>{
+  const {home,make}=fixture(t);
+  const rule='Synthetic private rule canary never print me.';
+  const file=make('one',rule);
+  const before=fs.readFileSync(file);
+  const p=spawnSync(process.execPath,[cli,'integrity'],{env:diagnosticEnv(home),encoding:'utf8'});
+  assert.equal(p.status,0,p.stderr);
+  assert.doesNotMatch(p.stdout,/Synthetic private rule canary/);
+  const rows=JSON.parse(p.stdout).legacy_unverified;
+  assert.equal(rows.length,1);
+  assert.deepEqual(Object.keys(rows[0]).sort(),['hash','id','project','revision','status']);
+  assert.equal(rows[0].status,'approved');
+  assert.equal(rows[0].id,'one');
+  assert.deepEqual(fs.readFileSync(file),before);
+  assert.ok(!fs.existsSync(path.join(home,'.zakera-integrity.json')));
+});
+test('T07: doctor reports intended path and no backup age even before backup directory exists',t=>{
+  const {home}=fixture(t);
+  fs.writeFileSync(path.join(home,'config.json'),'{"semantic":{"enabled":false}}');
+  const p=spawnSync(process.execPath,[cli,'doctor'],{env:diagnosticEnv(home),encoding:'utf8'});
+  assert.match(p.stdout,/memory backups: 0 manifest\(s\), newest none; ~[\\/]backups[\\/]memory/);
+  assert.match(p.stdout,/Off-disk copy and restore not verified/);
+  assert.ok(!fs.existsSync(path.join(home,'backups')));
+});
+test('T07: unreleased schema-one ledger fails closed, reports recovery and remains untouched',t=>{
+  const {home,make}=fixture(t);
+  make('one','Keep the legacy record private.');
+  const file=path.join(home,'.zakera-integrity.json');
+  const raw=JSON.stringify({version:1,records:{[JSON.stringify(['example','one'])]:{hash:'a'.repeat(64),retired:false,supersedes:[]}}});
+  fs.writeFileSync(file,raw);
+  assert.throws(()=>integrity.load(),/Experimental integrity ledger v1.*No automatic migration/);
+  assert.equal(lib.readLessons({status:'approved'}).length,0);
+  const p=spawnSync(process.execPath,[cli,'integrity'],{env:diagnosticEnv(home),encoding:'utf8'});
+  assert.equal(p.status,2);
+  assert.match(p.stderr,/Experimental integrity ledger v1/);
+  assert.equal(fs.readFileSync(file,'utf8'),raw);
+});
+test('T07: cancelled pipe does not produce an EPIPE stack trace for metadata preview',async t=>{
+  const {home,make}=fixture(t);
+  for(let i=0;i<400;i++) make('canary-'+i,'Synthetic confidential canary never print me '+i+'.');
+  const p=spawn(process.execPath,[cli,'integrity'],{env:diagnosticEnv(home),stdio:['ignore','pipe','pipe']});
+  let err='';p.stderr.setEncoding('utf8');p.stderr.on('data',x=>{err+=x;});
+  p.stdout.destroy();
+  const code=await new Promise((resolve,reject)=>{p.once('error',reject);p.once('close',resolve);});
+  assert.equal(code,0,err);
+  assert.doesNotMatch(err,/EPIPE|Synthetic confidential canary/);
+});
