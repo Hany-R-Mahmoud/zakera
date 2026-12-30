@@ -774,11 +774,12 @@ test('R04 Arabic portable export excludes evidence, secrets and lifecycle author
 
 test('F01: a failed replacement publication stays suppressed until an explicit fresh review retries it', t => {
   const {run,answer} = fixture(t);
+  const integrity = require('../lib/integrity.cjs');
   const a = run('remember','Keep synthetic recovery logs for 30 days','--approve');
   const b = run('edit',a.id,'Keep synthetic recovery logs for 60 days');
   const find = id => lib.readLessons().find(l => l.meta.id === id);
   const file = find(b.id).file;
-  const before = fs.readFileSync(file,'utf8');
+  const before = fs.readFileSync(file);
   const rename = fs.renameSync;
   const fault = t.mock.method(fs,'renameSync',(from,to) => {
     if (to === file) throw Object.assign(Error('private disk detail'),{code:'ENOSPC'});
@@ -786,11 +787,19 @@ test('F01: a failed replacement publication stays suppressed until an explicit f
   });
   assert.equal(run('review').status,'refused');
   fault.mock.restore();
-  assert.equal(fs.readFileSync(file,'utf8'),before);
+  assert.deepEqual(fs.readFileSync(file),before);
   assert.equal(find(a.id).meta.status,'superseded');
   assert.equal(find(a.id).meta.superseded_by,b.id);
   assert.equal(find(b.id).meta.status,'proposed');
+  const ledger = integrity.load();
+  assert.equal(ledger.records[integrity.key('shop',b.id)].approval_revision,find(b.id).revision);
+  const duplicate = run('remember','Keep synthetic recovery logs for 60 days');
+  assert.equal(duplicate.status,'pending');
+  assert.equal(duplicate.id,b.id);
+  assert.deepEqual(fs.readFileSync(file),before);
+  assert.deepEqual(integrity.load(),ledger);
   assert.deepEqual(run('list').lessons,[]);
+  assert.deepEqual(run('recall','synthetic recovery logs').lessons,[]);
   assert.equal(run('review','--json').lessons[0].id,b.id);
   answer.mock.mockImplementationOnce(() => '');
   assert.equal(run('review').status,'pending');
@@ -799,7 +808,25 @@ test('F01: a failed replacement publication stays suppressed until an explicit f
   assert.equal(find(b.id).meta.status,'approved');
   assert.equal(find(a.id).meta.status,'superseded');
   assert.deepEqual(run('list').lessons.map(l => l.id),[b.id]);
+  assert.deepEqual(run('recall','synthetic recovery logs').lessons.map(l => l.id),[b.id]);
   assert.ok(fs.readdirSync(path.dirname(file)).every(name => name.endsWith('.md')));
+});
+
+test('ordinary remember duplicates still increment seen_count before and after approval', t => {
+  const {run} = fixture(t);
+  const rule = 'Keep synthetic duplicate counts accurate';
+  const first = run('remember',rule);
+  const find = () => lib.readLessons().find(l => l.meta.id === first.id);
+  assert.equal(Number(find().meta.seen_count),1);
+  const pending = run('remember',rule);
+  assert.equal(pending.id,first.id);
+  assert.equal(pending.status,'pending');
+  assert.equal(Number(find().meta.seen_count),2);
+  assert.equal(run('review').status,'success');
+  const approved = run('remember',rule);
+  assert.equal(approved.id,first.id);
+  assert.equal(approved.lesson_status,'approved');
+  assert.equal(Number(find().meta.seen_count),3);
 });
 
 test('F01: recovery validates the exact proposal, original parents and the fresh review snapshot', async t => {
