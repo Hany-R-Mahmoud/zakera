@@ -76,7 +76,7 @@ sh uninstall.sh      # keeps lessons, settings and backups
 ### Development candidate (main or an explicitly reviewed commit)
 
 This checkout includes newer commands; it has not replaced the published release.
-For reproducibility, record `git rev-parse HEAD` before installing or updating.
+For reproducibility, check `zakera version --build` after installing or updating.
 
 ```sh
 git clone https://github.com/Hany-R-Mahmoud/zakera.git zakera-candidate
@@ -100,8 +100,12 @@ The two installers share the default local install location; do not mix snapshot
 or test against an existing real memory store without a reviewed backup.
 
 Use `zakera uninstall` on the candidate to remove the program and preserve lessons.
-The candidate version string can match the published release; the checkout SHA is
-the exact source identity. [Manage memory](#manage-memory) · [Removal](#uninstall) ·
+The candidate version string can match the published release. `zakera version --build`
+prints JSON with `version`, `commit` and `dirty` (`clean`, `dirty`, or `unknown`).
+An installed copy records the source state at install time; release archives report
+the commit and an unknown dirty state. Missing Git or metadata reports unknown; a
+dirty checkout has changes beyond the commit and cannot be reproduced from its SHA alone.
+Plain `zakera version` remains the version number. [Manage memory](#manage-memory) · [Removal](#uninstall) ·
 [Privacy](#privacy-and-limits) · [Validation results](sprints/results/10-readiness.md) · [Contributing](CONTRIBUTING.md) · [Security](https://github.com/Hany-R-Mahmoud/zakera/security/policy)
 
 The installer targets macOS and Linux. Windows verification is pending.

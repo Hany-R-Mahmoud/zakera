@@ -51,7 +51,7 @@ Diagnostics
   rebuild                          drop the vector index and embed every lesson again
   exam [exam.json]                 judge the search with a fixed set of questions
   hook <event> --runtime=<agent>   what an agent's hook calls (see docs/agents.md)
-  version
+  version [--build]                version, optionally with source identity
 `;
 
 // Each check prints one line; the exit code says whether all passed.
@@ -125,7 +125,12 @@ function main(argv) {
     case 'disconnect': return require('../lib/connect.cjs').main('remove', rest);
     case 'demo': return require('../lib/exam.cjs').demo();
     case 'rebuild': { const result = require('../lib/semantic.cjs').rebuild(); process.stdout.write(`${JSON.stringify(result)}\n`); return result.status === 'degraded' ? 1 : 0; }
-    case 'version': process.stdout.write(`${require('../package.json').version}\n`); return 0;
+    case 'version': {
+      const version = require('../package.json').version;
+      process.stdout.write(rest.length === 1 && rest[0] === '--build'
+        ? `${JSON.stringify(require('../lib/build.cjs')(version))}\n` : `${version}\n`);
+      return 0;
+    }
     default: process.stdout.write(USAGE); return command && command !== 'help' && command !== '--help' ? 64 : 0;
   }
 }
