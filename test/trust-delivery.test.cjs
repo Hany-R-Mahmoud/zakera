@@ -100,3 +100,33 @@ test('T03: a live lock bounds the wait and an empty abandoned lock is recoverabl
   assert.deepEqual(delivery.load(file).seen,['c'.repeat(64)]);
   assert.ok(!fs.existsSync(lock));
 });
+
+test('T03: concurrent saves recover a stale empty legacy lock without stealing a populated active lock', async t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'zakera-stale-lock-'));
+  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+  const file=path.join(tmp,'zakera-v1-'+ 'a'.repeat(64)+'.json');
+  fs.mkdirSync(file+'.lock');
+  const old=new Date(Date.now()-120000);
+  fs.utimesSync(file+'.lock',old,old);
+  await Promise.all(['b','c','d','e','f'].map(x=>childSave(file,x.repeat(64))));
+  assert.deepEqual(delivery.load(file).seen.sort(),['b','c','d','e','f'].map(x=>x.repeat(64)));
+  assert.deepEqual(fs.readdirSync(tmp),[path.basename(file)]);
+});
+
+test('T03: dead synthetic owner is recovered after expiry; abandoned staging directory is cleaned', async t => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'zakera-dead-lock-'));
+  t.after(()=>fs.rmSync(tmp,{recursive:true,force:true}));
+  const file=path.join(tmp,'zakera-v1-'+ 'a'.repeat(64)+'.json');
+  const proc=spawn(process.execPath,['-e','setInterval(()=>{}, 1000)'],{stdio:'ignore'});
+  const identity=proc.pid+'-00000000-0000-0000-0000-000000000000';
+  const lock=file+'.lock',stage=lock+'.stage-'+identity;
+  for (const dir of [lock,stage]) { fs.mkdirSync(dir); fs.writeFileSync(path.join(dir,identity),''); }
+  const exited=new Promise(resolve=>proc.once('exit',resolve));
+  proc.kill(); await exited;
+  const old=new Date(Date.now()-120000);
+  for (const dir of [lock,stage]) fs.utimesSync(dir,old,old);
+  await Promise.all(['b','c','d'].map(x=>childSave(file,x.repeat(64))));
+  assert.deepEqual(delivery.load(file).seen.sort(),['b','c','d'].map(x=>x.repeat(64)));
+  delivery.cleanup(tmp);
+  assert.deepEqual(fs.readdirSync(tmp),[path.basename(file)]);
+});

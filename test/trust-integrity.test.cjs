@@ -69,3 +69,35 @@ test('T04: moving an enrolled ID to a different scope suppresses changed authori
   assert.equal(read('one').meta.integrity,'changed');
   assert.equal(read('one').meta.status,'proposed');
 });
+
+test('T04: old approved snapshots cannot undo forget or directly remove an expiry',t=>{
+  const {make,read}=fixture(t);
+  const file=make('one','Keep data bounded.',{expires:'2099-01-01'});
+  integrity.approval(read('one'));
+  const raw=fs.readFileSync(file,'utf8');
+  fs.writeFileSync(file,raw.replace('expires: 2099-01-01\n',''));
+  assert.equal(read('one').meta.integrity,'lifecycle_changed');
+  assert.equal(read('one').meta.status,'proposed');
+  fs.writeFileSync(file,raw);
+  integrity.lifecycle(read('one'),{status:'deleted'});
+  fs.writeFileSync(file,raw.replace('status: approved','status: deleted'));
+  assert.equal(read('one').meta.status,'deleted');
+  fs.writeFileSync(file,raw);
+  assert.equal(read('one').meta.status,'proposed');
+  assert.equal(lib.readLessons({status:'approved'}).length,0);
+});
+
+test('T04: a modified enrolled successor cannot inject raw suppression against another rule',t=>{
+  const {make,read}=fixture(t);
+  make('one','Old audited rule.'); integrity.approval(read('one'));
+  make('victim','Keep unrelated records.'); integrity.approval(read('victim'));
+  const next=make('two','New audited rule.',{supersedes:'one',version:2}); integrity.approval(read('two'));
+  const raw=fs.readFileSync(next,'utf8');
+  fs.writeFileSync(next,raw.replace('supersedes: one','supersedes: victim'));
+  assert.equal(read('two').meta.status,'proposed');
+  assert.equal(read('one').meta.status,'superseded');
+  fs.appendFileSync(read('one').file,'\n## Error signature\nNew trigger\n');
+  assert.equal(read('one').meta.status,'superseded');
+  assert.equal(read('victim').meta.status,'approved');
+  assert.equal(integrity.trustedEdges(read('two')),false);
+});

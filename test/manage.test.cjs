@@ -395,7 +395,9 @@ test('private recovery, cross-home import, hostile links and duplicate imports',
   run('forget', original.id);
   const restored = run('restore', backup);
   assert.ok(restored.recovery);
-  assert.deepEqual(run('list').lessons.map(l => [l.scope, l.lesson_status, l.rule]), [['shop','approved',original.rule]]);
+  // The snapshot restores the original Markdown but cannot silently undo a confirmed forget.
+  assert.deepEqual(run('list').lessons, []);
+  assert.equal(run('show', original.id).lesson_status,'proposed');
   assert.equal(run('show', original.id).rule, original.rule);
   assert.equal(run('restore', restored.recovery).status, 'success');
   assert.equal(run('list').lessons.length, 0);
@@ -740,4 +742,22 @@ test('R04 Arabic portable export excludes evidence, secrets and lifecycle author
   assert.equal(manage.execute(['list','--project',project]).lessons.length,0);
   assert.equal(manage.execute(['review','--project',project]).status,'success');
   assert.equal(manage.execute(['list','--project',project]).lessons.length,1);
+});
+
+test('T04: backup restore after a confirmed forget requires review and enrolled successor can be reapproved',t=>{
+  const {run}=fixture(t);
+  const first=run('remember','Always keep a synthetic audit record.','--approve');
+  const {backup}=run('backup');
+  assert.equal(run('forget',first.id).status,'success');
+  assert.equal(run('restore',backup).status,'success');
+  assert.equal(run('recall','synthetic audit').lessons.filter(l=>l.lesson_status==='approved').length,0);
+  assert.equal(run('review').status,'success');
+  const next=run('edit',first.id,'Always keep a complete synthetic audit record.');
+  assert.equal(run('review').status,'success');
+  const current=lib.readLessons().find(l=>l.meta.id===next.id);
+  fs.writeFileSync(current.file,fs.readFileSync(current.file,'utf8').replace('complete synthetic','complete private synthetic'));
+  assert.equal(lib.readLessons().find(l=>l.meta.id===next.id).meta.status,'proposed');
+  assert.equal(run('review').status,'success');
+  assert.equal(lib.readLessons().find(l=>l.meta.id===next.id).meta.status,'approved');
+  assert.equal(lib.readLessons().find(l=>l.meta.id===first.id).meta.status,'superseded');
 });
