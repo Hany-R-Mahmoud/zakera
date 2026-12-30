@@ -3,9 +3,52 @@
   <img alt="zakera: approved lessons for every coding agent, found by meaning, all on your Mac" src="docs/images/hero-light.svg">
 </picture>
 
-**Zakera** keeps approved project decisions and fixes in local Markdown files. Ask
-“العميل اتخصم منه مرتين لما عدنا المحاولة” and it can find “Make retried writes idempotent with a request key.”
-Delivery depends on the [agent integration](docs/agents.md).
+**Zakera** is local project memory for coding agents, with a focus on Arabic and
+English. Propose a lesson in either language, approve it in the terminal, and
+find it later with a question in either language. Approved lessons live in
+local Markdown files. Delivery depends on the agent integration. [Agent integrations](docs/agents.md)
+
+> العميل اتخصم منه مرتين لما عدنا المحاولة
+
+That Egyptian Arabic question can retrieve the English lesson “Make retried
+writes idempotent with a request key.” A lesson written in Arabic can also be
+found from an English question.
+
+## Why keep building Zakera?
+
+We considered adopting Engram or AgentMemory. We kept investing in Zakera
+because retrieving an approved lesson across Arabic and English worked well
+enough in our first local comparison to justify improving it. The same tests
+showed where it needed work. It often returned a lesson for a similar question
+that had no applicable answer, and sometimes returned the right lesson alongside
+one for the wrong context.
+
+### December 2026 retrieval baseline
+
+On the same synthetic queries, a hit means the expected English lesson appeared
+in the first three results. The last two columns count queries with no
+applicable lesson where the search returned a result.
+
+| Tested version and search mode | English queries | Egyptian Arabic queries | Unrelated queries with a result | Similar queries with a result |
+| --- | ---: | ---: | ---: | ---: |
+| Zakera 0.1.1 baseline, local model | 24/24 | 23/24 | 9/24 | 9/9 |
+| Engram, default search | 23/24 | 0/24 | 13/24 | 2/9 |
+| AgentMemory 0.9.41, word index | 24/24 | 0/24 | 8/24 | 2/9 |
+| AgentMemory 0.9.41, local hybrid search | 24/24 | 3/24 | 24/24 | 9/9 |
+
+These figures describe the pinned versions and search modes on this small
+dataset. The tools used different models or search methods. We ran
+AgentMemory's search modules directly because its full service did not run in
+the test environment. The comparison measured retrieval, without evaluating
+what a live agent received or how it answered. [Baseline, revisions, and method](sprints/results/00-baseline.md)
+
+In the latest tested Zakera candidate, default search kept **23/24** Egyptian
+Arabic hits. It returned results for **3/24** unrelated queries and **3/9**
+similar queries with no applicable lesson. On a separate six-case Egyptian
+Arabic contrast set, the default search went from returning an unwanted
+alternative in one case to returning none. The labels still await independent
+human review. Windows verification and live integration checks are also
+pending. [Candidate results and open checks](sprints/remediation/p04-acceptance.md)
 
 ## Get started
 
@@ -60,7 +103,7 @@ include the word-only fallback and threshold simulation.
 
 Use `zakera search "rollback" --explain --json` for the scope, version, match type, rank reason and ID.
 Pinning affects session order. Search prioritizes exact errors, then meaning, then words. Explicitly
-conflicting numbers, time units and environments can exclude a result. With a positive threshold,
+conflicting numbers, time units, environments and branch names can exclude a result. With a positive threshold,
 semantic matches more than 0.10 below the leading ordinary semantic match are omitted.
 At the default threshold, if the strongest semantic match scores below 0.53 and the lesson has
 no description of what happened, it needs a matching search term. Otherwise Zakera withholds
