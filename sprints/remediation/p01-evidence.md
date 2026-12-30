@@ -1,6 +1,7 @@
 # P01 Evidence — Egyptian Contrast & Direct Negation Constraints
 
-Base commit: `5ee60994ac1061d8d12ad21374ba1a21495a212a` (clean).
+Base commit: `5ee60994ac1061d8d12ad21374ba1a21495a212a` (`dirty: false`, product `9dcae3630aec0b07d86349db203f8f3021132bb8b4a48d0408452b8d2afe83a4`).
+Evaluated candidate commit: `33baf902d7d58c87da189ff90806682e750a81ae` (`dirty: false`, product `05800221db4ec2f314e39ffb429de1a27e36fc7b5af81b528d08962397c2f8ca`).
 Environment: Apple M3, 8 logical CPUs, 16 GiB RAM, `darwin 27.2.0 arm64`, Node `v24.13.1`.
 Model: `embeddinggemma-300m-qat-Q8_0` (`6fa0c02a9c302be6f977521d399b4de3a46310a4f2621ee0063747881b673f67`).
 Engine: `llama-server 0.7.0-dev` (`2db80dfd9ddc198a9f296718fb8ab8aa6bb64357649b4aaddf800f20902111d3`).
@@ -26,7 +27,7 @@ In `lib/search.cjs`, `constraints()` / `contradicts()` extracted only `numbers`,
 ## Change (`lib/search.cjs`)
 
 - Added a 4th constraint dimension for canonical branch names (`main` vs `staging`), anchored on branch nouns (`فرع`/`برانش` or `branch`) so non-branch phrases like `الصفحة الرئيسية` do not trigger.
-- Ordered `ENV_PATTERN` with `بيئة (ال)?(انتاج|اختبار)` before bare `الانتاج` so a negated phrase `مش بيئة الإنتاج` matches the full phrase after the negation.
+- Ordered `ENV_PATTERN` with `بيئة (ال)?(انتاج|اختبار)` before bare `الانتاج` so a negated phrase `مش بيئة الإنتاج` matches the full phrase after the negation, and guarded `staging(?!\s+branch\b)` so `staging branch` is not double-counted as the `staging` environment.
 - Added query-only direct-negation splitting (`NEGATION_PREFIX`) for `numbers`, `environments`, and `branches`:
   - Applies only when negation immediately precedes the value (plus optional prepositions/articles), so verb/permission negations (`بلاش ننشر من فرع التجربة`, `مش مسموح ... من فرع التجربة`, `don't deploy from staging branch`) and unsure negations (`مش متأكد ...`) keep the mentioned value active.
   - If the same request both negates and affirms a value, it stays active (conservative fallback).
@@ -78,13 +79,23 @@ Candidate: 24/24 clean — 0 forbidden hits in default search, hook stdout, or w
 - `p01-23`: only `OX` returned in `other` scope (0 leakage)
 - `p01-24`: `P10` retained (self-contradiction stays conservative)
 
+## Branch vs environment independence (real model on `33baf90`)
+
+6/6 probes clean (`bad=[]`, `miss=[]` across default search, zero eligibility, and hook stdout):
+- `be-neg-branch` (`Keep debug logs enabled, not staging branch`): `def=[["ENV_STAGE",0.846]]`, `zero=["ENV_STAGE","BR_MAIN","ENV_PROD"]`, `hook=["ENV_STAGE"]` (`BR_STAGE` excluded, `ENV_STAGE` kept).
+- `be-neg-branch-pos-env`: `def=[["ENV_STAGE",0.737],["BR_MAIN",0.649]]`, `zero=["ENV_STAGE","BR_MAIN"]`, `hook=["ENV_STAGE","BR_MAIN"]`.
+- `be-branch-only` (`Deploy from staging branch, verify backup checks`): `def=[["BR_STAGE",0.783]]`, `zero=["BR_STAGE","ENV_PROD","ENV_STAGE"]`, `hook=["BR_STAGE"]` (`BR_MAIN` excluded, `ENV_PROD` kept).
+- `be-cross` (`Deploy from the staging branch to production ...`): `def=[["BR_STAGE",0.769],["ENV_PROD",0.693]]`, `zero=["BR_STAGE","ENV_PROD"]`, `hook=["BR_STAGE","ENV_PROD"]`.
+- `be-bare-env` (`... in staging`): `def=[["ENV_STAGE",0.792]]`, `zero=["ENV_STAGE","BR_STAGE","BR_MAIN"]`, `hook=["ENV_STAGE"]` (`ENV_PROD` excluded).
+- `be-neg-bare-env` (`..., not staging`): `def=[["BR_STAGE",0.676]]`, `zero=["BR_STAGE","BR_MAIN","ENV_PROD"]`, `hook=["BR_STAGE"]` (`ENV_STAGE` excluded).
+
 ## Verification commands
 
-- `node exam/benchmark.cjs model <tmp>/candidate <tmp>/base.json` (exit 0)
-- `node exam/benchmark.cjs report <tmp>/candidate.json <tmp>/base.json` (exit 0)
-- `npm test` (`99/99` pass, 0 fail, including new `test/p01-contrast.test.cjs`)
-- `node exam/check-results.cjs` (exit 0)
-- `node exam/benchmark.cjs check` (exit 0)
+- Paired clean runs on `5ee6099` (detached worktree) and `33baf90`: `node exam/benchmark.cjs model <tmp>/base` and `node exam/benchmark.cjs model <tmp>/cand <tmp>/base.json` (both exit 0, `dirty: false`)
+- `exam/exam.json`, `exam/holdout.json`, `exam/p01-contrast-dev.json`, and 6 branch/environment probes on `33baf90` (isolated engine, exit 0)
+- `node --test test/p01-contrast.test.cjs` (`4/4` pass; run prior to `33baf90` commit)
+- `node --test --test-name-pattern="mixed requests retain negatives|Arabic word search" test/zakera.test.cjs` (`2/2` pass; run prior to `33baf90` commit)
+- `git diff --check 5ee6099` (exit 0)
 
 ## Residual risks / limits
 
