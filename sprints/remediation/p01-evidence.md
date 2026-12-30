@@ -1,10 +1,10 @@
 # P01 Evidence — Egyptian Contrast & Direct Negation Constraints
 
-Base commit: `5ee60994ac1061d8d12ad21374ba1a21495a212a` (clean).  
-Environment: Apple M3, 8 logical CPUs, 16 GiB RAM, `darwin 27.2.0 arm64`, Node `v24.13.1`.  
-Model: `embeddinggemma-300m-qat-Q8_0` (`6fa0c02a9c302be6f977521d399b4de3a46310a4f2621ee0063747881b673f67`).  
-Engine: `llama-server 0.7.0-dev` (`2db80dfd9ddc198a9f296718fb8ab8aa6bb64357649b4aaddf800f20902111d3`).  
-Evaluators/datasets unchanged (`dataset`: `eb15078ebbf81d94320091ed786b7ca03bdb60fefbb190d9e50835e3c19080a6`, `evaluator`: `9492e8bbf3a675987cdca5dfd4fcec6c90da44b3e8748b2df442fed79a72ce8a`).  
+Base commit: `5ee60994ac1061d8d12ad21374ba1a21495a212a` (clean).
+Environment: Apple M3, 8 logical CPUs, 16 GiB RAM, `darwin 27.2.0 arm64`, Node `v24.13.1`.
+Model: `embeddinggemma-300m-qat-Q8_0` (`6fa0c02a9c302be6f977521d399b4de3a46310a4f2621ee0063747881b673f67`).
+Engine: `llama-server 0.7.0-dev` (`2db80dfd9ddc198a9f296718fb8ab8aa6bb64357649b4aaddf800f20902111d3`).
+Evaluators/datasets unchanged (`dataset`: `eb15078ebbf81d94320091ed786b7ca03bdb60fefbb190d9e50835e3c19080a6`, `evaluator`: `9492e8bbf3a675987cdca5dfd4fcec6c90da44b3e8748b2df442fed79a72ce8a`).
 Thresholds unchanged (`min_score_search: 0.43`, `min_score_auto: 0.46`, `MEANING_BAND: 0.10`). Host receipt is not measured.
 
 ## Label semantics check (`exam/contrast-v2.json` & `sprints/results/00-cases.json`)

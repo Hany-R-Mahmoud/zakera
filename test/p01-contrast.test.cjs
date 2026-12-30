@@ -152,3 +152,55 @@ test('non-branch Arabic phrases and multi-branch rules do not trigger false cons
     f.cleanup();
   }
 });
+
+test('staging branch does not double-count as the staging environment in word-only search', () => {
+  const f = makeFixture({ semantic: { enabled: false } });
+  try {
+    const shopDir = path.join(f.lessonsDir, 'shop');
+    const add = (id, rule) => {
+      const meta = { type: 'lesson', id, project: 'shop', kind: 'decision', status: 'approved', confidence: 0.8, created: '2026-01-01' };
+      fs.writeFileSync(path.join(shopDir, `${id}.md`), lib.serializeLesson(meta, `# ${rule}`));
+    };
+    add('ENV_STAGE', 'Always keep debug logs enabled in staging.');
+    add('ENV_PROD', 'Always require backup checks in production.');
+    add('BR_STAGE', 'Do not deploy directly from the staging branch.');
+    add('BR_MAIN', 'Allow deploy from the main branch with approval.');
+
+    f.withEnv(() => {
+      // Pure negated staging branch must not exclude rules about the staging environment.
+      const negBranchOnly = search('Keep debug logs enabled, not staging branch', { project: 'shop', limit: 10 }).hits.map(h => h.id);
+      assert.ok(negBranchOnly.includes('ENV_STAGE'), `negating staging branch must keep staging-env rule ENV_STAGE: ${JSON.stringify(negBranchOnly)}`);
+      assert.equal(negBranchOnly.includes('BR_STAGE'), false, `negating staging branch must exclude staging-branch rule BR_STAGE: ${JSON.stringify(negBranchOnly)}`);
+
+      // Independent branch negation and environment affirmation stay separate.
+      const negBranchPosEnv = search('Not staging branch; check deploy rules and debug logs in staging environment', { project: 'shop', limit: 10 }).hits.map(h => h.id);
+      assert.ok(negBranchPosEnv.includes('ENV_STAGE'), `expected ENV_STAGE: ${JSON.stringify(negBranchPosEnv)}`);
+      assert.equal(negBranchPosEnv.includes('BR_STAGE'), false, `expected BR_STAGE excluded: ${JSON.stringify(negBranchPosEnv)}`);
+
+      // Affirming staging branch alone must not create env=staging and exclude production-env rules.
+      const branchOnly = search('Deploy from staging branch, verify backup checks', { project: 'shop', limit: 10 }).hits.map(h => h.id);
+      assert.ok(branchOnly.includes('BR_STAGE'), `expected BR_STAGE: ${JSON.stringify(branchOnly)}`);
+      assert.ok(branchOnly.includes('ENV_PROD'), `staging branch must not exclude ENV_PROD: ${JSON.stringify(branchOnly)}`);
+      assert.equal(branchOnly.includes('BR_MAIN'), false, `expected BR_MAIN excluded: ${JSON.stringify(branchOnly)}`);
+
+      // Affirming staging branch + production environment keeps ENV_PROD and BR_STAGE, excludes ENV_STAGE and BR_MAIN.
+      const cross = search('Deploy from the staging branch to production with backup checks and debug logs', { project: 'shop', limit: 10 }).hits.map(h => h.id);
+      assert.ok(cross.includes('ENV_PROD'), `expected ENV_PROD: ${JSON.stringify(cross)}`);
+      assert.ok(cross.includes('BR_STAGE'), `expected BR_STAGE: ${JSON.stringify(cross)}`);
+      assert.equal(cross.includes('ENV_STAGE'), false, `expected ENV_STAGE excluded: ${JSON.stringify(cross)}`);
+      assert.equal(cross.includes('BR_MAIN'), false, `expected BR_MAIN excluded: ${JSON.stringify(cross)}`);
+
+      // Genuine bare staging environment constraint still excludes production-only rules.
+      const bareEnv = search('Check backup checks and debug logs in staging', { project: 'shop', limit: 10 }).hits.map(h => h.id);
+      assert.ok(bareEnv.includes('ENV_STAGE'), `bare staging env query should match ENV_STAGE: ${JSON.stringify(bareEnv)}`);
+      assert.equal(bareEnv.includes('ENV_PROD'), false, `bare staging env query should exclude ENV_PROD: ${JSON.stringify(bareEnv)}`);
+
+      // Negating bare staging environment still excludes staging-env rules while keeping staging-branch rules.
+      const negBareEnv = search('Check deploy debug logs, not staging', { project: 'shop', limit: 10 }).hits.map(h => h.id);
+      assert.equal(negBareEnv.includes('ENV_STAGE'), false, `negating bare staging env must exclude ENV_STAGE: ${JSON.stringify(negBareEnv)}`);
+      assert.ok(negBareEnv.includes('BR_STAGE'), `negating bare staging env must keep BR_STAGE: ${JSON.stringify(negBareEnv)}`);
+    });
+  } finally {
+    f.cleanup();
+  }
+});
