@@ -248,6 +248,34 @@ test('review, reject edit, pin, archive, trash and purge stay scoped', t => {
   assert.equal(manage.execute(['show', other.id, '--project', 'other']).lesson_status, 'approved');
 });
 
+test('remember after purge allocates a fresh identity without reviving stale approved files', t => {
+  const { run } = fixture(t);
+  const integrity = require('../lib/integrity.cjs');
+  const rule = 'Keep a receipt for every synthetic refund.';
+  const first = run('remember', rule, '--approve');
+  assert.equal(first.lesson_status, 'approved');
+  const original = lib.readLessons().find(l => l.meta.id === first.id);
+  const stale = fs.readFileSync(original.file, 'utf8');
+  assert.equal(run('forget', first.id).lesson_status, 'deleted');
+  assert.equal(run('lesson', 'purge', first.id).status, 'success');
+  assert.equal(fs.existsSync(original.file), false);
+  const ledger = integrity.load();
+  assert.equal(ledger.records[integrity.key('shop', first.id)].retired, true);
+  const fresh = run('remember', rule);
+  assert.equal(fresh.status, 'pending');
+  assert.notEqual(fresh.id, first.id);
+  assert.deepEqual(integrity.load(), ledger);
+  assert.equal(run('remember', rule).id, fresh.id);
+  assert.equal(run('review').status, 'success');
+  assert.equal(run('show', fresh.id).lesson_status, 'approved');
+  assert.equal(run('remember', rule, '--approve').id, fresh.id);
+  fs.writeFileSync(original.file, stale);
+  assert.equal(lib.readLessons().find(l => l.meta.id === first.id).meta.integrity, 'retired');
+  assert.deepEqual(run('list').lessons.map(l => l.id), [fresh.id]);
+  assert.deepEqual(run('recall', 'synthetic refund').lessons.map(l => l.id), [fresh.id]);
+  assert.equal(integrity.load().records[integrity.key('shop', first.id)].retired, true);
+});
+
 test('revert proposes a new version, stale confirmation fails and purge never revives the old rule', t => {
   const { run, answer } = fixture(t);
   const first = run('remember','Store money in cents', '--approve');
