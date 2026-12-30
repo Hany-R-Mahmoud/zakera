@@ -179,6 +179,7 @@ main() {
   fi
 
   ZAKERA_HOME="$home" "$node_bin" "$here/lib/install-paths.cjs" check
+  if [ "$service" = 1 ]; then ZAKERA_HOME="$home" "$node_bin" "$here/lib/install-paths.cjs" service-check; fi
   # 3. The program.
   mkdir -p "$home"; home="$(cd "$home" && pwd -P)"
   model="$home/engine/models/$MODEL_NAME.gguf"
@@ -187,7 +188,13 @@ main() {
   done
   chmod 700 "$home"
   staging="$(mktemp -d "$home/.app.XXXXXXXX")"
-  cp -R "$here/bin" "$here/lib" "$here/exam" "$here/docs" "$here/integrations" "$here/ui" "$here/package.json" "$here/uninstall.sh" "$staging/"
+  # Runtime and local documentation only; benchmark tools and their private reference data stay in the repo.
+  cp -R "$here/bin" "$here/lib" "$here/integrations" "$here/ui" "$here/package.json" "$here/uninstall.sh" "$here/README.md" "$here/LICENSE" "$here/CONTRIBUTING.md" "$staging/"
+  mkdir -p "$staging/exam" "$staging/docs/images"
+  cp -R "$here/exam/lessons" "$here/exam/exam.json" "$here/exam/holdout.json" "$staging/exam/"
+  cp "$here/docs/agents.md" "$here/docs/ui.md" "$staging/docs/"
+  cp "$here/docs/images/"*.svg "$staging/docs/images/"
+  "$node_bin" "$staging/lib/install-paths.cjs" package-docs
   previous=""
   if [ "$legacy" = 1 ]; then
     mkdir -p "$home/backups"
@@ -241,31 +248,14 @@ EOF
     fi
     if [ "$service" = 1 ]; then
       plist="$HOME/Library/LaunchAgents/$LABEL.plist"
-      mkdir -p "$HOME/Library/LaunchAgents"
-      cat > "$plist" <<EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key><string>$LABEL</string>
-  <key>ProgramArguments</key>
-  <array><string>/bin/sh</string><string>$home/engine/start.sh</string></array>
-  <key>RunAtLoad</key><true/>
-  <key>KeepAlive</key><true/>
-  <key>ThrottleInterval</key><integer>30</integer>
-  <key>ProcessType</key><string>Interactive</string>
-  <key>StandardOutPath</key><string>/dev/null</string>
-  <key>StandardErrorPath</key><string>$home/engine/run/engine.err.log</string>
-</dict>
-</plist>
-EOF
+      ZAKERA_HOME="$home" "$node_bin" "$here/lib/install-paths.cjs" service-write
       launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
       launchctl bootstrap "gui/$(id -u)" "$plist"
       # The model loads in a second or two; the check below needs the socket.
       for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -S "$home/engine/run/engine.sock" ] && break; sleep 1; done
     fi
   else
-    "$node_bin" -e 'const fs=require("fs");const f=process.argv[1];const c=JSON.parse(fs.readFileSync(f,"utf8"));c.semantic={...(c.semantic||{}),enabled:false};fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n")' "$home/config.json"
+    "$node_bin" -e 'const fs=require("fs");const f=process.argv[1];const c=JSON.parse(fs.readFileSync(f,"utf8"));if(c.semantic?.enabled!==false){c.semantic={...(c.semantic||{}),enabled:false};fs.writeFileSync(f,JSON.stringify(c,null,2)+"\n")}' "$home/config.json"
   fi
 
   # 5. The agents, then a check of the whole thing.

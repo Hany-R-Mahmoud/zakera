@@ -11,7 +11,7 @@ function fixture(t) {
   const bin = path.join(home, '.local/bin');
   fs.mkdirSync(bin, { recursive: true });
   fs.symlinkSync(process.execPath, path.join(bin, 'node'));
-  const data = path.join(home, "Zakera's files");
+  const data = path.join(home, "ذاكرة & Zakera's files");
   const env = { HOME: home, ZAKERA_HOME: data, PATH: bin + ':/usr/bin:/bin' };
   const run = (script, ...args) => spawnSync('/bin/sh', [path.join(__dirname, '..', script), ...args],
     { env, encoding: 'utf8', input: '', timeout: 15000 });
@@ -60,9 +60,18 @@ test('optional skills survive upgrades safely and uninstall preserves edits and 
   ok(f.cli(['disconnect','--skills','codex','--yes']));
   assert.equal(fs.existsSync(owned),false);
   ok(f.cli(['connect','--skills','codex','--yes']));
+  const retained = f.run('uninstall.sh','--yes');
+  assert.equal(retained.status,1,retained.stdout + retained.stderr);
+  assert.match(retained.stdout,/keep edited/);
+  assert.match(retained.stderr,/manually.*retry/);
+  assert.ok(fs.existsSync(path.join(f.data,'bin/zakera')));
+  assert.ok(fs.existsSync(owned));
+  assert.equal(fs.readFileSync(registry,'utf8'),hooks);
+  // The user moves the edited integration aside before explicitly retrying removal.
+  fs.renameSync(path.dirname(edited),path.join(f.home,'retained-skill'));
   ok(f.run('uninstall.sh','--yes'));
   assert.equal(fs.existsSync(owned),false);
-  assert.match(fs.readFileSync(edited,'utf8'),/My changes/);
+  assert.match(fs.readFileSync(path.join(f.home,'retained-skill/SKILL.md'),'utf8'),/My changes/);
   assert.equal(fs.readFileSync(personal,'utf8'),'Personal instructions');
 });
 
@@ -133,9 +142,19 @@ test('failed managed stop keeps the service, launcher and hooks for retry', (t) 
   const settings = path.join(f.home, '.claude/settings.json');
   const before = fs.readFileSync(settings, 'utf8');
   const plist = path.join(f.home, 'Library/LaunchAgents/com.zakera.engine.plist');
-  fs.mkdirSync(path.dirname(plist), { recursive: true });
-  fs.writeFileSync(plist, '<string>' + f.data + '/engine/start.sh</string>');
   const fake = path.join(f.bin, 'launchctl');
+  fs.writeFileSync(fake, '#!/bin/sh\necho "Could not find service" >&2\nexit 1\n', { mode: 0o700 });
+  const write = spawnSync(process.execPath,[path.join(__dirname,'../lib/install-paths.cjs'),'service-write'], {env:f.env,encoding:'utf8'});
+  assert.equal(write.status,0,write.stderr);
+  const xml = fs.readFileSync(plist,'utf8');
+  assert.match(xml,/ذاكرة &amp; Zakera&apos;s files/);
+  const read = spawnSync(process.execPath,['-e','console.log(require(process.argv[1]).plistProgram(process.argv[2]))',path.join(__dirname,'../lib/install-paths.cjs'),plist], {env:f.env,encoding:'utf8'});
+  assert.equal(read.status,0,read.stderr);
+  assert.equal(read.stdout.trim(),path.join(f.data,'engine/start.sh'));
+  if (process.platform === 'darwin') {
+    const lint = spawnSync('/usr/bin/plutil',['-lint','--',plist],{encoding:'utf8'});
+    assert.equal(lint.status,0,lint.stderr);
+  }
   fs.writeFileSync(fake, '#!/bin/sh\n[ "$1" = print ] || exit 1\necho "path = $HOME/Library/LaunchAgents/com.zakera.engine.plist"\n', { mode: 0o700 });
   const result = f.cli(['uninstall', '--yes']);
   assert.notEqual(result.status, 0);
@@ -226,4 +245,128 @@ test('upgrade and removal refuse lessons inside the managed program even through
   assert.match(f.install().stderr, /overlap/);
   assert.match(f.run('uninstall.sh', '--yes').stderr, /overlap/);
   assert.ok(fs.existsSync(path.join(f.data, 'bin/zakera')));
+});
+
+test('skill ownership missing, corrupt or redirected blocks removal without changing any skill', t => {
+  const f = fixture(t);
+  assert.equal(f.install().status,0);
+  assert.equal(f.cli(['connect','--skills','claude','--yes']).status,0);
+  const file = path.join(f.data,'state/skills.json');
+  const original = fs.readFileSync(file,'utf8');
+  const entries = JSON.parse(original);
+  const snapshots = entries.map(row=>[row.file,fs.readFileSync(row.file)]);
+  for (const value of [null,'{',JSON.stringify([{...entries[0],file:path.join(f.home,'personal/SKILL.md')}]),'[]']) {
+    if (value === null) fs.unlinkSync(file);
+    else fs.writeFileSync(file,value);
+    const result = f.cli(['uninstall','--yes']);
+    assert.notEqual(result.status,0,result.stdout + result.stderr);
+    assert.match(result.stderr,/ownership|trusted backup|skill path/);
+    assert.ok(fs.existsSync(path.join(f.data,'bin/zakera')));
+    for (const [name,bytes] of snapshots) assert.deepEqual(fs.readFileSync(name),bytes);
+  }
+  fs.writeFileSync(file,original);
+  assert.equal(f.cli(['uninstall','--yes']).status,0);
+});
+
+test('unrelated personal skills do not require an ownership registry', t => {
+  const f = fixture(t);
+  const personal = path.join(f.home,'.claude/skills/zakera-memory/SKILL.md');
+  fs.mkdirSync(path.dirname(personal),{recursive:true});
+  fs.writeFileSync(personal,'My unrelated personal instructions');
+  assert.equal(f.install().status,0);
+  assert.ok(!fs.existsSync(path.join(f.data,'state/skills.json')));
+  const result = f.cli(['uninstall','--yes']);
+  assert.equal(result.status,0,result.stdout + result.stderr);
+  assert.match(result.stdout,/keep personal/);
+  assert.equal(fs.readFileSync(personal,'utf8'),'My unrelated personal instructions');
+});
+
+test('service replacement rejects invalid, linked and foreign identities and accepts a valid legacy plist', t => {
+  const f = fixture(t);
+  const plist = path.join(f.home,'Library/LaunchAgents/com.zakera.engine.plist');
+  const fake = path.join(f.bin,'launchctl');
+  const log = path.join(f.home,'launchctl.log');
+  fs.writeFileSync(fake,'#!/bin/sh\necho "$1" >> "$HOME/launchctl.log"\necho "Could not find service" >&2\nexit 1\n',{mode:0o700});
+  const run = () => spawnSync(process.execPath,[path.join(__dirname,'../lib/install-paths.cjs'),'service-write'],{env:f.env,encoding:'utf8'});
+  assert.equal(run().status,0);
+  const original = fs.readFileSync(plist,'utf8');
+  for (const xml of ['<string>not a plist</string>',original.replaceAll('engine/start.sh','another/start.sh')]) {
+    fs.writeFileSync(plist,xml);
+    assert.notEqual(run().status,0);
+    assert.equal(fs.readFileSync(plist,'utf8'),xml);
+  }
+  fs.writeFileSync(plist,original);
+  const target = path.join(f.home,'personal.plist');
+  fs.renameSync(plist,target);
+  fs.symlinkSync(target,plist);
+  assert.notEqual(run().status,0);
+  assert.equal(fs.readFileSync(target,'utf8'),original);
+  fs.unlinkSync(plist);
+  fs.writeFileSync(plist,original.replace('<dict>','\n<dict>\n  ').replace('</array>','</array>\n'));
+  assert.equal(run().status,0);
+  fs.writeFileSync(fake,'#!/bin/sh\necho "$1" >> "$HOME/launchctl.log"\necho "path = /another/service.plist"\n');
+  assert.notEqual(run().status,0);
+  assert.equal(fs.readFileSync(plist,'utf8'),original);
+  assert.ok(fs.readFileSync(log,'utf8').trim().split('\n').every(action=>action === 'print'));
+});
+
+test('workflow release payload runs outside the checkout and preserves user data across reinstall', t => {
+  const f = fixture(t);
+  const repo = path.join(__dirname,'..');
+  const workflow = fs.readFileSync(path.join(repo,'.github/workflows/checks.yml'),'utf8');
+  assert.match(workflow,/if: runner.os == 'Linux'\n\s+run: node exam\/check-results.cjs/);
+  const manifest = /git archive --format=tar HEAD (.+) \| tar -xf/.exec(workflow)[1];
+  const files = manifest.match(/'[^']+'|\S+/g).flatMap(word=>word === "'docs/images/*.svg'"
+    ? fs.readdirSync(path.join(repo,'docs/images')).filter(name=>name.endsWith('.svg')).map(name=>'docs/images/'+name)
+    : [word]);
+  const archive = path.join(f.home,'release.tar');
+  const release = path.join(f.home,'release');
+  fs.mkdirSync(release);
+  const ok = result => assert.equal(result.status,0,result.stdout + result.stderr);
+  ok(spawnSync('tar',['-cf',archive,...files],{cwd:repo,env:f.env,encoding:'utf8'}));
+  ok(spawnSync('tar',['-xf',archive,'-C',release],{env:f.env,encoding:'utf8'}));
+  const node = (root,args) => spawnSync(process.execPath,[path.join(root,'bin/zakera.cjs'),...args],{cwd:f.home,env:f.env,encoding:'utf8',timeout:15000});
+  ok(spawnSync(process.execPath,[path.join(release,'lib/install-paths.cjs'),'package-docs'],{env:f.env,encoding:'utf8'}));
+  const install = () => spawnSync('/bin/sh',[path.join(release,'install.sh'),'--yes','--no-engine','--no-connect'],{cwd:f.home,env:f.env,encoding:'utf8',timeout:15000});
+  ok(install());
+  const external = path.join(f.home,'external/lesson.md');
+  const keep = [path.join(f.data,'lessons/global/keep.md'),external,path.join(f.data,'backups/keep'),path.join(f.data,'state/review/keep'),path.join(f.data,'bin/personal')];
+  for (const file of keep) {
+    fs.mkdirSync(path.dirname(file),{recursive:true});
+    fs.writeFileSync(file,'User bytes: '+file+'\n');
+  }
+  const settings = path.join(f.data,'config.json');
+  fs.writeFileSync(settings,JSON.stringify({semantic:{enabled:false},lessons_dir:path.dirname(external)})+'\n');
+  keep.push(settings);
+  const hash = file => require('node:crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  const snapshots = keep.map(file=>[file,hash(file)]);
+  const unchanged = () => snapshots.forEach(([file,digest])=>assert.equal(hash(file),digest,file));
+  for (const root of [release,path.join(f.data,'app')]) {
+    for (const missing of ['sprints','exam/benchmark.cjs','exam/measurement.cjs','exam/check-results.cjs']) assert.ok(!fs.existsSync(path.join(root,missing)),missing);
+    for (const name of ['README.md','CONTRIBUTING.md','docs/agents.md','docs/ui.md']) {
+      const text = fs.readFileSync(path.join(root,name),'utf8');
+      for (const [,target] of text.matchAll(/\]\(([^)]+)\)/g)) {
+        if (!/^(?:https?:|#)/.test(target)) assert.ok(fs.existsSync(path.resolve(root,path.dirname(name),target.split('#')[0])),name+': '+target);
+      }
+    }
+    ok(node(root,['--help']));
+    ok(node(root,['connect','claude','--print']));
+    ok(node(root,['ui','--help']));
+    for (const asset of ['index.html','app.js','styles.css']) assert.ok(fs.statSync(path.join(root,'ui',asset)).size > 0);
+    for (const exam of ['exam.json','holdout.json']) {
+      const result = node(root,['exam',path.join(root,'exam',exam)]);
+      assert.equal(result.status,2,result.stdout + result.stderr);
+      const report = JSON.parse(result.stdout);
+      assert.equal(report.status,'engine_not_answering');
+      assert.deepEqual(Object.values(report.counts).map(row=>row.asked),exam === 'exam.json' ? [24,24,24] : [12,12,12]);
+    }
+  }
+  ok(f.cli(['uninstall','--dry-run']));
+  unchanged();
+  ok(install());
+  unchanged();
+  ok(f.cli(['uninstall','--yes']));
+  unchanged();
+  ok(install());
+  unchanged();
 });

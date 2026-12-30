@@ -89,7 +89,8 @@ expiry date and lesson text. If the file changes, review it again. Only proposal
 **New approvals stay active by default.** Set `lesson.expiry_days` to a positive integer to count days
 from approval, or omit it or use `null` for no deadline. A repeat increases `seen_count` without extending
 an existing deadline. Repeating an expired rule sends it back for review. Rejection blocks repeats for
-180 days independently of expiry.
+180 days independently of expiry. An overdue proposal stays in review with its date, outside retrieval.
+Repeating it cannot clear its expiry or silently accept changes to the original lesson.
 A different number, unit, comparison or instruction stays separate. Equivalent Arabic and Western digits
 count as the same number within a project.
 
@@ -327,7 +328,7 @@ zakera ui
 zakera ui --lang en --project shop --no-open
 ```
 
-It prints a one-time `http://127.0.0.1:<port>/#token=...` URL. Approvals, rejections, forgetting, restoring,
+It prints a private `http://127.0.0.1:<port>/#token=...` URL valid until you stop the server. Keep it out of screenshots and logs. Approvals, rejections, forgetting, restoring,
 purging, imports, and connection changes stay in the terminal and appear as pending steps until confirmed.
 Press `Ctrl+C` or click Close UI to stop only the UI server; the memory engine keeps running.
 See [design, security model and rollback](docs/ui.md).
@@ -335,6 +336,8 @@ See [design, security model and rollback](docs/ui.md).
 ### Transfer and recovery
 
 Use `zakera export ./rules --project shop` with a new directory. Each Markdown file carries the redacted rule, kind, ID and version information. Rejected and trashed lessons, evidence, settings and logs stay behind. Check the rules for private details before sharing. Run `zakera import ./rules --project shop` to preview counts and confirm. Use a flat directory of exported Markdown files. Links are refused. Imported rules become independent proposals with origin information. Duplicate rules are skipped and approval flags from files are ignored.
+
+Check row numbers and reasons in the import preview. A rejected row does not prevent other valid proposals. A write failure stops the batch: check the saved IDs and remaining rows, then retry. Saved proposals are skipped. If an export fails, inspect any leftover directory; never share it or remove its `.pending` marker to force an import.
 
 `zakera backup` saves all lesson files across scopes, including history and trash, under `$ZAKERA_HOME/backups/memory` (default `~/.zakera/backups/memory`). Keep the private directory and its signing key together. Only restore your own backups. Uninstall with `--purge` removes backups inside the installation directory. External lesson stores and exports outside it survive.
 
@@ -429,7 +432,8 @@ deleting **everything** inside the displayed installation folder, including unre
 Zakera records agent names, settings paths and launcher identity in `state/connections.json` so a change to
 `CODEX_HOME` or `CLAUDE_CONFIG_DIR` does not strand hooks. If removal stops, repair the listed file or
 restore its matching copy from `backups/`, then repeat the preview. For an older installation without a
-record, set the original agent directories first. Never create a marker by hand.
+record, set the original agent directories first and inspect remaining integrations manually. Never create a marker by hand.
+Use `zakera rebuild` for the index. Do not delete `state/`: it also contains review decisions and the connection and skill ownership records. If ownership is uncertain, preserve personal edits and check the reported files before retrying removal.
 
 ## Development
 
@@ -438,7 +442,7 @@ For fixes that affect both, fix and test the local source first, then port the c
 and uninstaller belong to Zakera. Publish code and sample lessons only. Local lessons and runtime state stay
 on the machine. Use patch releases for fixes that preserve the existing commands and data format.
 
-`npm test` runs the tests with a small fake engine, so they need no model and no network. `zakera exam` is the check
+Development scripts and benchmark archives require a source checkout. `npm test` runs the tests with a small fake engine, so they need no model and no network. `zakera exam` is the check
 with the real model. Run `zakera exam exam/holdout.json` for extra phrasings and unrelated shop requests.
 `node exam/scale.cjs` adds 1,024 synthetic lessons outside the target project and measures the full exam,
 including the cold index. These fixtures are public samples.
