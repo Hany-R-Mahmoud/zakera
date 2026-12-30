@@ -227,8 +227,11 @@ test('adaptive session handles topic shift, no shift, and no matching lesson wit
       const rawLog = readFileSync(path.join(f.data, 'state/search.jsonl'), 'utf8');
       assert.doesNotMatch(rawLog, /payment|deploy|database|الأيقونة|بوابة/i);
     } finally {
-      await srv?.stop();
-      f.cleanup();
+      try {
+        await srv?.stop();
+      } finally {
+        f.cleanup();
+      }
     }
   }
 });
@@ -266,8 +269,11 @@ test('adaptive session blocks non-approved, expired, and cross-scope lessons acr
     assert.ok(otherText.includes(otherRule));
     assert.ok(!otherText.includes(RULES.ui));
   } finally {
-    await srv?.stop();
-    f.cleanup();
+    try {
+      await srv?.stop();
+    } finally {
+      f.cleanup();
+    }
   }
 });
 
@@ -295,8 +301,11 @@ test('adaptive session separates unavailable engine from disabled config and ret
     assert.equal(unavailable.hook('user-prompt-submit', { session_id: 's3', prompt: 'payment gateway is slow' }), '');
     assert.equal(unavailable.searchLog().at(-1).meaning, 'ok');
   } finally {
-    if (srv) await srv.stop();
-    unavailable.cleanup();
+    try {
+      if (srv) await srv.stop();
+    } finally {
+      unavailable.cleanup();
+    }
   }
 
   const disabled = fixture({ lookup: { adaptive: true }, semantic: { enabled: false } });
