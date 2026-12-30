@@ -46,6 +46,7 @@ Privacy
 
 Diagnostics
   doctor                           check the installation step by step
+  integrity [--baseline]           preview legacy trust; explicitly baseline reviewed lessons in terminal
   status                           engine, index and lesson counts (exit 1 when degraded)
   rebuild                          drop the vector index and embed every lesson again
   exam [exam.json]                 judge the search with a fixed set of questions
@@ -64,6 +65,18 @@ function doctor() {
   let cfg = null;
   try { cfg = config.settings(); check(true, `settings ${config.short(config.configFile())}`); } catch (error) { check(false, '', String(error.message)); }
   check(fs.existsSync(config.lessonsRoot()), `lessons folder ${config.short(config.lessonsRoot())}`, `lessons folder missing: ${config.short(config.lessonsRoot())}`);
+  try {
+    const known = require('../lib/lessons.cjs').readLessons();
+    const counts = known.reduce((r,l)=>(r[l.meta.integrity || 'recorded_or_not_applicable']=(r[l.meta.integrity || 'recorded_or_not_applicable']||0)+1,r),{});
+    process.stdout.write(`note  integrity counts: ${JSON.stringify(counts)}; run zakera integrity to preview legacy trust.\n`);
+    require('../lib/integrity.cjs').load();
+  } catch (error) { check(false,'',String(error.message)); }
+  const backups = path.join(config.home(),'backups','memory');
+  try {
+    const files=fs.readdirSync(backups,{withFileTypes:true}).filter(e=>e.isFile() && e.name.endsWith('.json'));
+    const newest=files.map(e=>fs.statSync(path.join(backups,e.name)).mtimeMs).sort((a,b)=>b-a)[0];
+    process.stdout.write(`note  memory backups: ${files.length} manifest(s), newest ${newest?new Date(newest).toISOString():'none'}; ${config.short(backups)}. Off-disk copy and restore not verified.\n`);
+  } catch { process.stdout.write('note  memory backup manifests unavailable; consider zakera backup before changes.\n'); }
   const agents = require('../lib/connect.cjs').states();
   // Not a failure: some people want zakera in one agent only.
   for (const agent of agents) {
@@ -99,6 +112,7 @@ function main(argv) {
     case 'search': return require('../lib/search.cjs').main(rest);
     case 'lesson': return require('../lib/lesson-cli.cjs').main(rest);
     case 'exam': return require('../lib/exam.cjs').main(rest);
+    case 'integrity': return require('../lib/integrity-cli.cjs').main(rest);
     case 'status': return status();
     case 'doctor': return doctor();
     case 'skill': return require('../lib/skills.cjs').request(rest);

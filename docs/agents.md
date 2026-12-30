@@ -84,6 +84,13 @@ do not count. Records expire after seven days and are cleaned on new sessions or
 Compaction resets tracking only when the host sends a fresh startup. Earlier context already sent to a
 provider cannot be withdrawn. Reconnect OpenCode and Kilo after upgrading to refresh their plugins.
 
+
+### Trust & reliability acceptance (candidate gate)
+
+Run in a disposable project outside /tmp and /private/tmp (those are resolved as scratch), with a separate synthetic lessons folder. Record the exact commit, host/runtime version, hook trust state, project root and session key. Start with a synthetic full approved rule, then query a related request and an unrelated negative, then compact or start again. Check three distinct stages: complete hook output (emitted), host records showing receipt (received), and a response actually applying the rule (used). Do not promote one stage to proof of another. Codex is the first live host; T3 follows only if an authorized model and isolated workspace are available. Claude-compatible payload tests are static protocol evidence, not live Claude acceptance. Windows portable CLI or simulated callbacks do not constitute Windows installation or real hook verification. If a host or its evidence is unavailable, record unverified. No personal prompts, history or real lessons are necessary.
+
+The startup and lookup budgets accept complete ranked rules or omit them. Omitted rules are not logged as delivered and may be found through search. Session-marker writes are serialized over the short read/union/atomic replacement; a timed-out, interrupted or failed marker write can cause repeat delivery, and host acceptance remains at-least-once, not exactly-once. A new startup explicitly resets session history.
+
 ## Optional memory skills
 
 | Host | Personal skills folder | Explicit invocation |

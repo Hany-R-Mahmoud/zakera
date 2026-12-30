@@ -54,19 +54,37 @@ pending. [Candidate results and open checks](sprints/remediation/p04-acceptance.
 
 ## Get started
 
-The published v0.1.1 predates this candidate.
-For the candidate, run the installer from this checkout. The clone command below retrieves the published source.
+### Published v0.1.1 (stable snapshot)
 
-```bash
-git clone --branch v0.1.1 https://github.com/Hany-R-Mahmoud/zakera.git
-cd zakera
-sh install.sh --dry-run
-sh install.sh
-```
-
-In a project folder with the candidate installed, propose a rule, review it in a terminal and search for it.
+This is the published snapshot, not the current development candidate. The snapshot
+does not implement `install.sh --dry-run` or the newer `zakera remember` alias.
+Use the commands supported by this exact release:
 
 ```sh
+git clone --branch v0.1.1 https://github.com/Hany-R-Mahmoud/zakera.git zakera-stable
+cd zakera-stable
+git rev-parse HEAD   # db22672ba7f352cfc305e18b703c3a68c9c29bc1 (published tag)
+sh install.sh
+zakera version
+zakera lesson add "Make retried writes idempotent with a request key"
+zakera lesson review
+zakera search "العميل اتخصم منه مرتين لما عدنا المحاولة"
+zakera lesson list
+sh uninstall.sh      # keeps lessons, settings and backups
+```
+
+### Development candidate (main or an explicitly reviewed commit)
+
+This checkout includes newer commands; it has not replaced the published release.
+For reproducibility, record `git rev-parse HEAD` before installing or updating.
+
+```sh
+git clone https://github.com/Hany-R-Mahmoud/zakera.git zakera-candidate
+cd zakera-candidate
+git rev-parse HEAD
+sh install.sh --dry-run
+sh install.sh
+zakera version
 zakera remember "Make retried writes idempotent with a request key"
 zakera review
 zakera recall "العميل اتخصم منه مرتين لما عدنا المحاولة"
@@ -75,8 +93,15 @@ zakera ui
 zakera uninstall --dry-run
 ```
 
-Use `zakera uninstall` to remove the program and keep your lessons. Approved rules can be sent
-to your agent provider as context. [Manage memory](#manage-memory) · [Removal](#uninstall) ·
+Run lesson commands inside a test project. Updating uses the installer from the
+release or candidate checkout you intend to install, not both in succession.
+Back up the lessons first and preserve the correct version's uninstall instructions.
+The two installers share the default local install location; do not mix snapshots
+or test against an existing real memory store without a reviewed backup.
+
+Use `zakera uninstall` on the candidate to remove the program and preserve lessons.
+The candidate version string can match the published release; the checkout SHA is
+the exact source identity. [Manage memory](#manage-memory) · [Removal](#uninstall) ·
 [Privacy](#privacy-and-limits) · [Validation results](sprints/results/10-readiness.md) · [Contributing](CONTRIBUTING.md) · [Security](https://github.com/Hany-R-Mahmoud/zakera/security/policy)
 
 The installer targets macOS and Linux. Windows verification is pending.
@@ -189,10 +214,17 @@ supersedes: L-price
 # Store all prices as integer piastres, including refunds
 ```
 
-Use `zakera lesson list --status all --json` for history. Keep the files together: the approved successor
-marks the original as superseded at read time. Removing or moving the successor alone can expose the old rule.
+Use `zakera lesson list --status all --json` for history. Keep the files together. The candidate records newly approved replacement edges in a local integrity ledger so removing or moving an enrolled successor does not revive its predecessor. Older approved records need an explicit trust baseline before this historical guarantee applies.
 If the original changes during review, check it and propose the correction again against the current ID.
 `pinned` and `review_after` never grant approval or expire a rule.
+
+### Check trust before relying on legacy memory
+
+`zakera integrity` previews legacy records without writing. Existing pre-ledger approved files remain compatible but are labelled legacy_unverified in the preview; do not interpret that as verified integrity. Only after inspecting and agreeing with the owner, use `zakera integrity --baseline` in a terminal and explicitly confirm each record. This is not an install or hook migration.
+
+New approvals record a fingerprint of the emitted rule, explicit event context and error signature, scope and replacement identity; adding unrelated notes does not alter the approval fingerprint. Changed enrolled content returns to proposed (automatic recall excludes it); a retired ID or predecessor suppressed by a recorded replacement cannot silently return from an old ordinary lesson backup. Re-review changed content deliberately; if a replacement edge or scope changed, create a fresh proposal against the current history rather than attempting to inherit authority. The ledger is a consistency mechanism, not an access-control boundary against programs with the same filesystem permissions. Deleting or replacing the entire store and ledger can defeat it.
+
+Backup files preserve lessons but not a replacement of the current integrity ledger. Keep the private ledger together with the store in a separate off-disk recovery copy if desired; check its age, integrity, and compatibility before restoration. Never publish the ledger, real lessons or raw agent contexts. Previously delivered host context cannot be retracted.
 
 ### Keep or remove old deadlines
 
