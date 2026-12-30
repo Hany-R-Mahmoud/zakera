@@ -7,6 +7,8 @@ const crypto = require('node:crypto');
 const { execFileSync, spawn } = require('node:child_process');
 const { setTimeout: sleep } = require('node:timers/promises');
 const manifest = require('./benchmarks/v1/manifest.json');
+const measurement = require('./measurement.cjs');
+const contrastV2 = require('./contrast-v2.json');
 const lib = require('../lib/lessons.cjs');
 const search = require('../lib/search.cjs').search;
 const hash = data => crypto.createHash('sha256').update(data).digest('hex');
@@ -60,7 +62,8 @@ async function start(tmp, info) {
   assert.equal(info.model, fs.readFileSync(file('../install.sh'),'utf8').match(/^MODEL_SHA256="(\w+)"/m)[1]);
   const socket = process.env.ZAKERA_ENGINE_SOCKET = path.join(tmp, 'model.sock');
   const child = spawn(bin, ['-m',model,'--embedding','--host',socket,'-np','1','--no-webui','-c','2048',
-    '-b','2048','-ub','2048','-ngl','99','--log-disable'], { stdio:'ignore', timeout: 300000 });
+    '-b','2048','-ub','2048','-ngl','99','--log-disable'], { stdio:'ignore', timeout: 300000,
+    env:{PATH:process.env.PATH,HOME:tmp} });
   let error;
   child.on('error', e => { error = e; });
   const before = performance.now();
@@ -80,22 +83,26 @@ async function start(tmp, info) {
   return { child, startupMs: performance.now()-before };
 }
 
-function measure(tmp, mode) {
+function measure(tmp, mode, extra = false) {
   const rows = [];
-  let ids;
-  for (const [i,[id,set,project,,,expected,forbidden,queryHash]] of inputs.entries()) {
-    const group = id.split('-')[0];
-    if (id === group + '-1') {
-      const dir = fs.mkdtempSync(path.join(tmp, group));
+  let ids, dir, previousGroup, rules;
+  const cases = extra ? contrastV2.items.map(item => [item.id,'contrast-v2','shop','ar-EG','ar',item.expected,item.forbidden,hash(item.q)]) : inputs;
+  const asked = extra ? contrastV2.items.map(item => item.q) : queries;
+  for (const [i,[id,set,project,,,expected,forbidden,queryHash]] of cases.entries()) {
+    const group = extra ? 'pairs' : id.split('-')[0];
+    if (group !== previousGroup) {
+      dir = fs.mkdtempSync(path.join(tmp, group));
       ids = prepare(dir, group);
       if (mode === 'words') fs.writeFileSync(path.join(dir,'config.json'),'{"semantic":{"enabled":false}}');
+      rules = new Map(lib.readLessons({status:'approved'}).map(lesson=>[lesson.meta.id,lesson.rule]));
+      previousGroup = group;
     }
-    assert.equal(hash(queries[i]),queryHash);
+    assert.equal(hash(asked[i]),queryHash);
     for (const key of [...expected,...forbidden]) assert(ids.has(key));
     const t = performance.now();
     lib.readLessons();
     const begin = performance.now();
-    const result = search(queries[i], { project, limit:3, refreshAll:true, timeoutMs:20000,
+    const result = search(asked[i], { project, limit:3, refreshAll:true, timeoutMs:20000,
       minScore:mode === 'zero' ? 0 : mode === 'search' ? 0.40 : undefined });
     const ms = performance.now()-begin;
     const hits = result.hits.map(hit => {
@@ -103,8 +110,18 @@ function measure(tmp, mode) {
       return [hit.id,hit.score];
     });
     const status = ms >= 20000 ? 'timeout' : result.meaning === (mode === 'words' ? 'off' : 'ok') ? 'ok' : 'engine_failure';
-    rows.push({ id,set,expected,forbidden,hits,status,ms:+ms.toFixed(3),readMs:+(begin-t).toFixed(3),
-      chars:result.hits.reduce((sum,h)=>sum+h.snippet.length,0) });
+    const candidatesBefore = [...ids].filter(([,scope])=>['global',project].includes(scope)).map(([key])=>key);
+    const row = { id,set,expected,forbidden,querySHA256:queryHash,hits,status,ms:+ms.toFixed(3),readMs:+(begin-t).toFixed(3),
+      chars:result.hits.reduce((sum,h)=>sum+h.snippet.length,0), candidatesBefore,
+      candidateIds:result.hits.map(hit=>hit.id) };
+    if (mode === 'zero') row.simulation046 = {kind:'score-filter-only',
+      before:row.candidateIds,after:hits.filter(([,score])=>score>=0.46).map(([key])=>key)};
+    if (mode === 'default' || mode === 'words') {
+      row.hook = measurement.hook(dir,asked[i],rules,mode,i,project);
+      row.hook.candidatesBefore = candidatesBefore;
+      assert(row.hook.emittedIds.every(key=>candidatesBefore.includes(key)), 'Hook scope violation: '+id);
+    }
+    rows.push(row);
   }
   return rows;
 }
@@ -139,6 +156,8 @@ function score(rows, threshold = 0) {
 }
 
 function summary(data, previous) {
+  if (data.info.measurement) return currentSummary(data,previous);
+  assert(!previous?.info.measurement,'Legacy archive cannot be compared with reproducible schema 2');
   assert.equal(data.info.dataset,provenance().dataset);
   assert.deepEqual(Object.keys(data.runs),data.command === 'model' ? ['search','default','zero','words'] : ['words']);
   if (previous) {
@@ -172,18 +191,131 @@ function summary(data, previous) {
   return lines.join('\n')+'\n';
 }
 
+function validateCurrent(data) {
+  const info = data.info.measurement;
+  assert.equal(info.schema,2);
+  assert.deepEqual(info.protocol,measurement.protocol,'Unsupported measurement protocol');
+  assert.equal(info.command,data.command);
+  assert.equal(info.snapshot.revision,data.revision);
+  assert.deepEqual(info.settings.semantic,data.info.settings);
+  assert.equal(hash(JSON.stringify(info.snapshot.product)),data.product,'Product content manifest mismatch');
+  assert.deepEqual(Object.keys(data.runs),data.command === 'model' ? ['search','default','zero','words'] : ['words']);
+  assert.equal(data.contrastV2.version,contrastV2.version);
+  assert.deepEqual(Object.keys(data.contrastV2.runs),Object.keys(data.runs));
+  for (const [group,runs] of [['v1',data.runs],['v2',data.contrastV2.runs]]) {
+    for (const [mode,rows] of Object.entries(runs)) {
+      if (group === 'v1') score(rows);
+      assert.equal(rows.length,group === 'v1' ? 110 : contrastV2.items.length);
+      for (const [i,row] of rows.entries()) {
+        const spec = group === 'v1' ? {id:inputs[i][0],expected:inputs[i][5],forbidden:inputs[i][6],queryHash:inputs[i][7]}
+          : {...contrastV2.items[i],queryHash:hash(contrastV2.items[i].q)};
+        assert.deepEqual([row.id,row.expected,row.forbidden,row.querySHA256],[spec.id,spec.expected,spec.forbidden,spec.queryHash]);
+        assert.equal(row.status,'ok',row.id+': '+row.status);
+        assert(row.hits.length<=3 && row.hits.every(([id,s])=>row.candidatesBefore.includes(id) && Number.isFinite(s)));
+        assert.equal(new Set(row.candidatesBefore).size,row.candidatesBefore.length);
+        assert.equal(new Set(row.hits.map(([id])=>id)).size,row.hits.length);
+        assert.deepEqual(row.candidateIds,row.hits.map(([id])=>id));
+        for (const key of ['ms','readMs','chars']) assert(Number.isFinite(row[key]) && row[key]>=0);
+        if (mode === 'zero') assert.deepEqual(row.simulation046,{kind:'score-filter-only',
+          before:row.candidateIds,after:row.hits.filter(([,s])=>s>=0.46).map(([id])=>id)});
+        if (mode === 'default' || mode === 'words') {
+          assert.equal(row.hook.status,'ok',row.id+': hook '+row.hook.status);
+          assert.equal(row.hook.exitCode,0);
+          assert.equal(row.hook.chars,row.hook.text.length);
+          assert.equal(row.hook.text,row.hook.stdout ? JSON.parse(row.hook.stdout).hookSpecificOutput.additionalContext : '');
+          assert(Number.isFinite(row.hook.ms) && row.hook.ms >= 0);
+          assert.deepEqual(row.hook.hostReceipt,{status:'not-measured',ids:null});
+          assert.deepEqual(row.hook.candidatesBefore,row.candidatesBefore);
+          assert(row.hook.emittedIds.every(id=>row.candidatesBefore.includes(id)));
+          assert(row.hook.chars<=info.settings.lookup.chars);
+        }
+      }
+    }
+  }
+}
+
+function currentMetrics(data) {
+  const result = {};
+  for (const [mode,rows] of Object.entries(data.runs)) {
+    result['v1/'+mode] = score(rows);
+    if (mode === 'zero') result['v1/simulation-0.46'] = score(rows,0.46);
+    if (mode === 'default' || mode === 'words') {
+      // Full rule text in captured CLI output, never inferred from search scores.
+      result['v1/'+mode+'-hook-stdout'] = score(rows.map(row=>({...row,hits:row.hook.emittedIds.map(id=>[id,1])})));
+    }
+  }
+  for (const [mode,rows] of Object.entries(data.contrastV2.runs)) {
+    const routes = {[mode]:row=>row.candidateIds};
+    if (mode === 'zero') routes['simulation-0.46'] = row=>row.simulation046.after;
+    if (mode === 'default' || mode === 'words') routes[mode+'-hook-stdout'] = row=>row.hook.emittedIds;
+    for (const [route,idsOf] of Object.entries(routes)) result['v2/'+route] = {
+      'contrast@3':{n:rows.length,ids:rows.filter(row=>idsOf(row).some(id=>row.expected.includes(id))).map(row=>row.id)},
+      conflicting:{n:rows.length,ids:rows.filter(row=>idsOf(row).some(id=>row.forbidden.includes(id))).map(row=>row.id)},
+    };
+  }
+  return result;
+}
+
+function currentSummary(data, previous) {
+  validateCurrent(data);
+  if (previous) {
+    measurement.compare(data.info.measurement,previous.info.measurement);
+    validateCurrent(previous);
+  }
+  const lines = ['# Zakera measurement schema 2 · '+data.revision,'',
+    'v1 remains 110 cases per route. Egyptian contrast v2 is a separate development set (6 cases, provisional labels).',
+    'Hook stdout is captured from the real CLI, with full-rule coverage. Host receipt is NOT MEASURED; no host was invoked.',
+    measurement.protocol.zero,
+    'Simulation 0.46 filters zero-search scores only; it is neither default search nor hook delivery.',
+    'Content fingerprints include tracked and untracked runtime inputs. '+(data.info.measurement.snapshot.dirty ? 'Working tree DIRTY: not a frozen release candidate.' : 'Working tree clean.'),
+    'Timing: search includes cold index work on the first case of each fixture group. Hook subprocess wall time is separate; no speed comparison is claimed.',''];
+  const metrics = currentMetrics(data);
+  const old = previous && currentMetrics(previous);
+  for (const [mode,rows] of Object.entries(data.runs)) {
+    const timing = (label,samples) => {
+      const sorted = samples.map(row=>row.ms).sort((a,b)=>a-b);
+      lines.push(`${label}: n=${samples.length}, first ${samples[0].ms} ms, p50/p95 ${sorted[Math.ceil(sorted.length/2)-1]}/${sorted[Math.ceil(sorted.length*0.95)-1]} ms, ${samples.reduce((n,r)=>n+r.chars,0)} total UTF-16 units.`,'');
+    };
+    timing(mode,rows);
+    if (rows[0].hook) timing(mode+' hook',rows.map(row=>row.hook));
+  }
+  for (const [route,groups] of Object.entries(metrics)) {
+    lines.push('## '+route,'','|Measure|Count|Δ baseline|Added cases|Removed cases|','|---|---|---|---|---|');
+    for (const [name,{n,ids}] of Object.entries(groups)) {
+      const prior = old?.[route][name];
+      if (prior) assert.equal(prior.n,n,'Incomparable denominator');
+      lines.push('|'+[name,ids.length+'/'+n,prior ? ids.length-prior.ids.length : '—',
+        prior ? ids.filter(id=>!prior.ids.includes(id)).join(', ') : '',
+        prior ? prior.ids.filter(id=>!ids.includes(id)).join(', ') : ''].join('|')+'|');
+    }
+    lines.push('');
+  }
+  for (const id of ['pairs-19','pairs-20']) {
+    const row = data.runs[data.command === 'model' ? 'default' : 'words'].find(row=>row.id===id);
+    lines.push(id+' hook stdout IDs: '+(row.hook.emittedIds.join(', ') || '(none)')+'; host receipt: not measured.');
+  }
+  return lines.join('\n')+'\n';
+}
+
 async function main() {
   execFileSync(process.execPath,[file('benchmarks/v1/recount.cjs')],{timeout:10000});
   assert.equal(inputs.length,110);
   queries.forEach((q,i)=>assert.equal(hash(q),inputs[i][7]));
-  if (command === 'check') return console.log('Archive and 110 development inputs verified');
+  assert.equal(new Set(contrastV2.items.map(item=>item.id)).size,contrastV2.items.length);
+  assert(contrastV2.items.every(item=>item.q && [...item.expected,...item.forbidden].every(id=>pairIds.has(id))));
+  if (command === 'check') return console.log('Archive, 110 v1 inputs and separate Egyptian contrast v2 verified; no model or host measured');
   if (command === 'report') return process.stdout.write(summary(require(path.resolve(output)),base && require(path.resolve(base))));
   assert(['words','model'].includes(command) && output, 'Use check, words PREFIX, model PREFIX or report FILE.json [BASE.json]');
+  assert(!fs.existsSync(output+'.json') && !fs.existsSync(output+'.md'),'Output exists; use a new prefix');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(),'zk-'));
   let engine;
   try {
+    process.env.ZAKERA_ENGINE_SOCKET = path.join(tmp,'offline.sock');
+    const measured = measurement.provenance(command);
     const data = { id:crypto.randomUUID(), date:new Date().toISOString(), revision:git('rev-parse','HEAD'),
-      product:hash(git('diff','HEAD','--','lib','bin')), command, info:provenance(), runs:{} };
+      product:hash(JSON.stringify(measured.snapshot.product)), command, info:{...provenance(),measurement:measured}, runs:{},
+      contrastV2:{version:contrastV2.version,runs:{}} };
+    if (base) measurement.compare(measured,require(path.resolve(base)).info.measurement);
     if (command === 'model') {
       engine = await start(tmp,data.info);
       data.startupMs = engine.startupMs;
@@ -192,6 +324,8 @@ async function main() {
       data.runs.zero = measure(tmp,'zero');
     }
     data.runs.words = measure(tmp,'words');
+    for (const mode of Object.keys(data.runs)) data.contrastV2.runs[mode] = measure(tmp,mode,true);
+    measurement.assertStable(measured);
     fs.writeFileSync(output+'.json',JSON.stringify(data)+'\n',{flag:'wx'});
     const report = summary(data,base && require(path.resolve(base)));
     fs.writeFileSync(output+'.md',report,{flag:'wx'});
@@ -201,4 +335,5 @@ async function main() {
     fs.rmSync(tmp,{recursive:true,force:true});
   }
 }
-main().catch(error=>{console.error(error.message);process.exitCode=1;});
+if (require.main === module) main().catch(error=>{console.error(error.message);process.exitCode=1;});
+module.exports = {score,summary,measure,validateCurrent,currentMetrics};

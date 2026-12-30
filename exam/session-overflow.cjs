@@ -30,6 +30,8 @@ const steps = [
 ];
 const control = ['أهلًا',require('./exam.json').items[35].q,'الـpayment اتأخر أبعته تاني؟','الـpayment اتأخر أبعته تاني؟','بلاش تنشر'];
 const sample = { version:1, rules, steps, control };
+const paired = process.argv.includes('--paired');
+assert(process.argv.length === 2 || (paired && process.argv.length === 3), 'Use: node exam/session-overflow.cjs [--paired]');
 const model = process.env.ZAKERA_BENCH_MODEL;
 const modelHash = hash(fs.readFileSync(model));
 assert.equal(modelHash,fs.readFileSync(path.join(root,'install.sh'),'utf8').match(/^MODEL_SHA256="(\w+)"/m)[1]);
@@ -38,11 +40,10 @@ const socket = path.join(tmp,'run/engine.sock');
 const normalize = text => text.replace(/\s+/g,' ').trim();
 const ms = start => Number((performance.now()-start).toFixed(2));
 
-function replay(adaptive, chars, project = 'shop', original = false) {
+function replay(adaptive, chars, project = 'shop', original = false, measured = false) {
   const home = fs.mkdtempSync(path.join(tmp,'run-'));
-  const cwd = path.join(home,project);
+  const cwd = require('./measurement.cjs').fixtureProject(home,project);
   const lessons = path.join(home,'lessons');
-  fs.mkdirSync(path.join(cwd,'.git'),{recursive:true});
   const env = { PATH:process.env.PATH, HOME:home, ZAKERA_HOME:home, ZAKERA_LESSONS:lessons, ZAKERA_ENGINE_SOCKET:socket };
   fs.writeFileSync(path.join(home,'config.json'), JSON.stringify({lookup:{adaptive,chars}}));
   function add(id, rule, fields = {}, scope = 'shop') {
@@ -67,16 +68,34 @@ function replay(adaptive, chars, project = 'shop', original = false) {
     for (const id of ['ui','pay','deploy']) add(id,rules[id]);
     add('other',rules.other,{},'other');
   }
-  function cli(args, payload) {
+  const requests = [];
+  function cli(args, payload, timeout = 5000) {
     const start = performance.now();
     const proc = spawnSync(process.execPath,[path.join(root,'bin/zakera.cjs'),...args],
       {cwd,env:args[0] === 'search' ? {...env,ZAKERA_HOME:path.join(home,'probe')} : env,
-        encoding:'utf8',input:JSON.stringify(payload || {}),timeout:5000});
-    assert.equal(proc.status,0,proc.error?.message || proc.stderr);
-    assert.equal(proc.stderr,'');
-    return { time:ms(start), data:JSON.parse(proc.stdout || '{}') };
+        encoding:'utf8',input:JSON.stringify(payload || {}),timeout});
+    const time = ms(start);
+    if (!measured) {
+      assert.equal(proc.status,0,proc.error?.message || proc.stderr);
+      assert.equal(proc.stderr,'');
+    }
+    let data = {};
+    let status = proc.error?.code === 'ETIMEDOUT' ? 'timeout' : proc.error || proc.status !== 0 || proc.stderr ? 'process_failure' : 'ok';
+    try { data = JSON.parse(proc.stdout || '{}'); } catch (error) {
+      if (!measured) throw error;
+      if (status === 'ok') status = 'invalid_output';
+    }
+    if (measured) requests.push({ kind:args[0], ms:time, status });
+    return { time, data, status };
+  }
+  let indexWarmup;
+  if (measured) {
+    indexWarmup = cli(['rebuild'],null,90_000);
+    if (indexWarmup.data.status !== 'healthy' || indexWarmup.data.indexed !== 29) requests.at(-1).status =
+      indexWarmup.status === 'ok' ? 'index_incomplete' : indexWarmup.status;
   }
   const rows = [];
+  const delivered = new Set();
   const sequence = original ? control.map((q,i)=>['control-'+i,q,null]) : steps;
   for (const [step,prompt,target] of [['start','',null],...sequence]) {
     const start = step === 'start';
@@ -86,14 +105,27 @@ function replay(adaptive, chars, project = 'shop', original = false) {
       add('rejected',rules.rejected,{status:'rejected'});
     }
     const event = start ? 'session-start' : 'user-prompt-submit';
-    const {time,data} = cli(['hook',event,'--runtime=claude'],{cwd,prompt,session_id:'synthetic'});
+    const log = path.join(home,'state/search.jsonl');
+    const previousLog = measured && fs.existsSync(log) ? fs.readFileSync(log,'utf8') : '';
+    const {time,data,status} = cli(['hook',event,'--runtime=claude'],{cwd,prompt,session_id:'synthetic'});
     const text = data.hookSpecificOutput?.additionalContext || '';
     const full = normalize(text);
     const ids = Object.keys(rules).filter(id=>full.includes(normalize(rules[id])));
     const expected = adaptive && target ? [target] : [];
     const row = {step, target, expected, ids, ms:time, chars:text.length};
-    const log = path.join(home,'state/search.jsonl');
+    if (measured) {
+      const lines = fs.existsSync(log) ? fs.readFileSync(log,'utf8').slice(previousLog.length).trim().split('\n').filter(Boolean) : [];
+      row.engine = lines.length ? JSON.parse(lines.at(-1)).meaning : null;
+      row.phase = start ? 'session-start' : step === sequence[0][0] ? 'first-prompt' : 'steady';
+      row.status = status;
+      row.hit = target ? ids.includes(target) : null;
+      row.duplicates = ids.reduce((n,id) => n + Number(delivered.has(id)) + Math.max(0,full.split(normalize(rules[id])).length - 2),0);
+      ids.forEach(id => delivered.add(id));
+      row.violations = [];
+    }
+    try {
     if (!start && (adaptive ? step !== 'hello' : step === sequence[0][0])) {
+      if (measured) assert.equal(row.engine,'ok',step);
       const last = JSON.parse(fs.readFileSync(log,'utf8').trim().split('\n').at(-1));
       assert.equal(last.meaning,'ok',step);
       row.engine = last.meaning;
@@ -109,23 +141,96 @@ function replay(adaptive, chars, project = 'shop', original = false) {
       assert(!expectedStart.some(rule=>full.includes(normalize(rule))));
       if (!expected.length) assert.equal(text,'',step);
     }
+    } catch (error) {
+      if (!measured || error.code !== 'ERR_ASSERTION' && error.code !== 'ENOENT') throw error;
+      row.violations.push('delivery_or_engine_mismatch');
+    }
     if (target || step === 'repeat') {
+      try {
       const check = cli(['search',prompt,'--project',project,'--limit','3','--json']);
       assert.equal(check.data.meaning,'ok');
+      assert(Array.isArray(check.data.hits));
       row.available = check.data.hits.map(h=>h.id);
       assert(row.available.includes(target || 'pay'),JSON.stringify(row));
       assert(!row.available.includes('other') && !row.available.includes('rejected'));
+      } catch (error) {
+        if (!measured || error.code !== 'ERR_ASSERTION' && error.code !== 'ENOENT') throw error;
+        row.violations.push('availability_or_scope_mismatch');
+      }
     }
     rows.push(row);
   }
+  if (measured) {
+    fs.rmSync(home,{recursive:true,force:true});
+    return {project,adaptive,chars,original,indexWarmup,rows,requests};
+  }
   return {project,adaptive,chars,original,rows};
+}
+
+function stats(rows) {
+  const percentile = (values,p) => {
+    values.sort((a,b)=>a-b);
+    return values.length ? values[Math.ceil(values.length*p)-1] : null;
+  };
+  const values = rows.map(row=>row.ms);
+  return { requests:rows.length, p50_ms:percentile([...values],0.5), p95_ms:percentile([...values],0.95),
+    timeouts:rows.filter(row=>row.status === 'timeout').length,
+    process_failures:rows.filter(row=>row.status && !['ok','timeout'].includes(row.status)).length,
+    engine_failures:rows.filter(row=>row.engine && row.engine !== 'ok').length,
+    chars:rows.reduce((n,row)=>n+(row.chars || 0),0),
+    duplicates:rows.reduce((n,row)=>n+(row.duplicates || 0),0),
+    hits:rows.filter(row=>row.hit === true).length, targets:rows.filter(row=>row.target).length,
+    violations:rows.reduce((n,row)=>n+(row.violations?.length || 0),0) };
+}
+
+function measurePairs(report) {
+  report.version = 2;
+  report.protocol = 'R07-paired-session';
+  report.measurement = { pairs_per_budget:30, budgets:[750,1500], timeout_ms:5000,
+    difference:'adaptive minus normal in milliseconds; nearest-rank percentiles include failures/timeouts',
+    units:'hook text sizes are UTF-16 code units; hook timings include CLI startup',
+    phases:'engine startup, excluded warmup sessions and per-arm cold index warmup, session-start, first-prompt, steady',
+    index_warmup_timeout_ms:90000,
+    engine_settings:require('../lib/config.cjs').DEFAULTS.semantic };
+  report.warmups = [];
+  report.pairs = [];
+  report.summaries = [];
+  for (const chars of [750,1500]) {
+    for (const adaptive of [false,true]) report.warmups.push(replay(adaptive,chars,'shop',false,true));
+    const pairs = [];
+    for (let i=0;i<30;i++) {
+      const order = i < 15 ? [false,true] : [true,false];
+      const arms = order.map(adaptive=>replay(adaptive,chars,'shop',false,true));
+      const normal = arms.find(arm=>!arm.adaptive);
+      const adaptive = arms.find(arm=>arm.adaptive);
+      const differences = normal.rows.map((row,j)=>({step:row.step,phase:row.phase,
+        ms:+(adaptive.rows[j].ms-row.ms).toFixed(2)}));
+      const pair = {pair:i+1,chars,order:order.map(value=>value?'adaptive':'normal'),arms,differences,
+        prompt_total_difference_ms:+differences.filter(row=>row.phase!=='session-start').reduce((n,row)=>n+row.ms,0).toFixed(2)};
+      pairs.push(pair);
+      report.pairs.push(pair);
+    }
+    for (const adaptive of [false,true]) {
+      const arms = pairs.flatMap(pair=>pair.arms.filter(arm=>arm.adaptive===adaptive));
+      report.summaries.push({chars,adaptive,
+        all_requests:stats(arms.flatMap(arm=>arm.requests)),
+        probes:stats(arms.flatMap(arm=>arm.requests.filter(row=>row.kind==='search'))),
+        prompts:stats(arms.flatMap(arm=>arm.rows.filter(row=>row.phase!=='session-start'))),
+        phases:Object.fromEntries(['session-start','first-prompt','steady'].map(phase=>
+          [phase,stats(arms.flatMap(arm=>arm.rows.filter(row=>row.phase===phase)))]))});
+    }
+    report.summaries.push({chars,paired_prompt_total_differences:stats(pairs.map(pair=>({ms:pair.prompt_total_difference_ms})))});
+  }
+  const failures = arm=>arm.requests.some(row=>row.status!=='ok') || arm.rows.some(row=>row.violations.length || (row.engine && row.engine!=='ok'));
+  report.status = [...report.warmups,...report.pairs.flatMap(pair=>pair.arms)].some(failures) ? 'failed' : 'passed';
+  if (report.status === 'failed') process.exitCode = 1;
 }
 
 async function main() {
   fs.mkdirSync(path.join(tmp,'models'));
   fs.symlinkSync(path.resolve(model),path.join(tmp,'models/embeddinggemma-300m-qat-Q8_0.gguf'));
   fs.copyFileSync(path.join(root,'engine/start.sh'),path.join(tmp,'start.sh'));
-  const engine = spawn('/bin/sh',[path.join(tmp,'start.sh')],{env:{PATH:process.env.PATH,ZAKERA_ENGINE_BIN:process.env.ZAKERA_ENGINE_BIN},timeout:120000,stdio:'ignore'});
+  const engine = spawn('/bin/sh',[path.join(tmp,'start.sh')],{env:{PATH:process.env.PATH,ZAKERA_ENGINE_BIN:process.env.ZAKERA_ENGINE_BIN},timeout:paired ? 0 : 120000,stdio:'ignore'});
   try {
     const start = performance.now();
     while (true) {
@@ -139,8 +244,11 @@ async function main() {
       product:hash(fs.readdirSync(path.join(root,'lib')).sort().filter(f=>f.endsWith('.cjs'))
         .map(f=>hash(fs.readFileSync(path.join(root,'lib',f)))).join('')),
       startupMs:ms(start),runs:[]};
-    for (const project of ['shop','other']) report.runs.push(replay(false,1500,project,true));
-    for (const cap of [1500,750]) for (const adaptive of [false,true]) report.runs.push(replay(adaptive,cap));
+    if (paired) measurePairs(report);
+    else {
+      for (const project of ['shop','other']) report.runs.push(replay(false,1500,project,true));
+      for (const cap of [1500,750]) for (const adaptive of [false,true]) report.runs.push(replay(adaptive,cap));
+    }
     console.log(JSON.stringify(report,null,2));
   } finally { engine.kill(); }
 }

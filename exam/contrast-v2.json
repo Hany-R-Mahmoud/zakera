@@ -1,0 +1,12 @@
+{
+  "version": "r07-egyptian-contrast-v2",
+  "purpose": "Synthetic development probes, not holdout; labels require independent Egyptian-Arabic review before release claims. Existing pair lessons are unchanged.",
+  "items": [
+    {"id":"eg-v2-1","q":"إصدار المتجر من فرع التجربة؟ لأ، بلاش ننشره من هناك، صح؟","expected":["P10"],"forbidden":["P10b"]},
+    {"id":"eg-v2-2","q":"مش فرع التجربة؛ إحنا على الفرع الرئيسي والموافقة وصلت، النشر مسموح؟","expected":["P10b"],"forbidden":["P10"]},
+    {"id":"eg-v2-3","q":"رجعلي خطأ 401، أجدّد رمز الدخول ولا أوقف الطلب؟","expected":["P11"],"forbidden":["P11b"]},
+    {"id":"eg-v2-4","q":"الطلب رجع 403، مش محتاج تجديد رمز الدخول، أراجع الصلاحيات؟","expected":["P11b"],"forbidden":["P11"]},
+    {"id":"eg-v2-5","q":"عدّى 15 ثانية على السحب، بلاش أعيد المحاولة؟","expected":["P12"],"forbidden":["P12b"]},
+    {"id":"eg-v2-6","q":"عدّى 150 ثانية على الاستعلام، أعيد محاولة الاستعلام؟","expected":["P12b"],"forbidden":["P12"]}
+  ]
+}
