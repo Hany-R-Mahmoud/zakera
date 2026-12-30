@@ -1,4 +1,14 @@
-# Contributing a search change
+# Contributing
+
+Contributions in English or Arabic are welcome. Open an issue for substantial changes. Use a fork or feature branch and a pull request targeting `main`. Explain the problem, scope, and validation. Do not push directly to protected branches, rewrite repository history, or publish release tags. The repository owner reviews and merges contributions and authorizes releases.
+
+Use synthetic examples only. Never commit or attach real memory, prompts, backups, database files, credentials, private logs, personal/local paths, or live session URLs. Report suspected vulnerabilities privately via [SECURITY.md](https://github.com/Hany-R-Mahmoud/zakera/security/policy), not in public issues or pull requests.
+
+## Quality gates
+
+Use Node.js 22.5 or later. Run `npm test` on macOS/Linux and `node --test test/portable.test.cjs` on Windows. Run `node exam/check-results.cjs` to verify the offline archive. The Checks workflow covers those commands (archive verification on Linux only); a passing portable Windows check does not establish native installation, engine or real-agent operation. Record actual results and limitations and reproducible evidence for behavior changes. Search changes additionally follow the benchmark procedure below, with independent review and real-model evidence as specified. Documentation-only changes should be validated against the implementation and CI contract. Use the [pull request template](https://github.com/Hany-R-Mahmoud/zakera/blob/main/.github/PULL_REQUEST_TEMPLATE.md) to record evidence.
+
+## Contributing a search change
 
 Use a source checkout. For hook measurements set `TMPDIR` to a short, private directory outside `/tmp` (treated as scratch). Set `ZAKERA_BENCH_MODEL` and `ZAKERA_ENGINE_BIN` to the local model and executable. Run `node exam/benchmark.cjs model PREFIX` for v1 and the separate Egyptian contrast probes, then `node exam/session-overflow.cjs --paired` for 30 session pairs per budget. `node exam/scale.cjs --r07` requires a running isolated engine via `ZAKERA_ENGINE_SOCKET`. Keep stdout from each run separately. Schema 2 distinguishes default search, zero-cutoff ranking, the 0.46 simulation and actual CLI hook output. None proves host receipt. Do not compare a legacy archive directly to schema 2.
 

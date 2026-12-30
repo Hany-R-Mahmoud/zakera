@@ -54,7 +54,7 @@ pending. [Candidate results and open checks](sprints/remediation/p04-acceptance.
 
 ## Get started
 
-Use a GitHub account with access to this private repository. The published v0.1.1 predates this candidate.
+The published v0.1.1 predates this candidate.
 For the candidate, run the installer from this checkout. The clone command below retrieves the published source.
 
 ```bash
@@ -77,7 +77,7 @@ zakera uninstall --dry-run
 
 Use `zakera uninstall` to remove the program and keep your lessons. Approved rules can be sent
 to your agent provider as context. [Manage memory](#manage-memory) · [Removal](#uninstall) ·
-[Privacy](#privacy-and-limits) · [Validation results](sprints/results/10-readiness.md) · [Contributing](CONTRIBUTING.md)
+[Privacy](#privacy-and-limits) · [Validation results](sprints/results/10-readiness.md) · [Contributing](CONTRIBUTING.md) · [Security](https://github.com/Hany-R-Mahmoud/zakera/security/policy)
 
 The installer targets macOS and Linux. Windows verification is pending.
 [What the installer does](#install) ·
@@ -234,11 +234,11 @@ links: restore a compatible snapshot before downgrading, then run `zakera rebuil
 
 "Automated tests" means the output shape is tested and the setup comes from a working machine, but not every
 agent was tried in long real conversations. If one misbehaves, please open an issue with its version. For any
-other agent that can run a command: `zakera connect other`.
+other agent that can run a command: `zakera connect other`. Report suspected security or privacy vulnerabilities privately via [SECURITY.md](https://github.com/Hany-R-Mahmoud/zakera/security/policy), not as public issues.
 
 ## Install
 
-While the repository is private, use an account with read access and the clone above. Preview with
+Use the clone above. Preview with
 `sh install.sh --dry-run`. Use `sh install.sh --help` for options. The installer shows its plan and asks once.
 On macOS it:
 

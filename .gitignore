@@ -3,3 +3,17 @@ node_modules/
 *.gguf
 *.sqlite
 *.log
+
+# Secrets and local runtime data; keep the versioned synthetic fixtures.
+.env
+.env.*
+!.env.example
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-*
+.zakera/
+.zakera-install
+/state/
+/backups/
