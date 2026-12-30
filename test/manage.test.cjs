@@ -744,6 +744,128 @@ test('R04 Arabic portable export excludes evidence, secrets and lifecycle author
   assert.equal(manage.execute(['list','--project',project]).lessons.length,1);
 });
 
+test('F01: a failed replacement publication stays suppressed until an explicit fresh review retries it', t => {
+  const {run,answer} = fixture(t);
+  const a = run('remember','Keep synthetic recovery logs for 30 days','--approve');
+  const b = run('edit',a.id,'Keep synthetic recovery logs for 60 days');
+  const find = id => lib.readLessons().find(l => l.meta.id === id);
+  const file = find(b.id).file;
+  const before = fs.readFileSync(file,'utf8');
+  const rename = fs.renameSync;
+  const fault = t.mock.method(fs,'renameSync',(from,to) => {
+    if (to === file) throw Object.assign(Error('private disk detail'),{code:'ENOSPC'});
+    return rename(from,to);
+  });
+  assert.equal(run('review').status,'refused');
+  fault.mock.restore();
+  assert.equal(fs.readFileSync(file,'utf8'),before);
+  assert.equal(find(a.id).meta.status,'superseded');
+  assert.equal(find(a.id).meta.superseded_by,b.id);
+  assert.equal(find(b.id).meta.status,'proposed');
+  assert.deepEqual(run('list').lessons,[]);
+  assert.equal(run('review','--json').lessons[0].id,b.id);
+  answer.mock.mockImplementationOnce(() => '');
+  assert.equal(run('review').status,'pending');
+  assert.deepEqual(run('list').lessons,[]);
+  assert.equal(run('review').status,'success');
+  assert.equal(find(b.id).meta.status,'approved');
+  assert.equal(find(a.id).meta.status,'superseded');
+  assert.deepEqual(run('list').lessons.map(l => l.id),[b.id]);
+  assert.ok(fs.readdirSync(path.dirname(file)).every(name => name.endsWith('.md')));
+});
+
+test('F01: recovery validates the exact proposal, original parents and the fresh review snapshot', async t => {
+  for (const change of ['parent-note','parent-rule','missing-parent','ambiguous-parent','foreign-parent','unrelated-parent',
+    'proposal-note','proposal-rule','proposal-base','proposal-edge','forged-rereview','retired-proposal','revoked-approval',
+    'superseded-again','stale-review','legacy-no-revision']) {
+    await t.test(change, t => {
+      const {run,answer} = fixture(t);
+      const integrity = require('../lib/integrity.cjs');
+      const a = run('remember','Keep synthetic validation logs for 30 days','--approve');
+      const unrelated = run('remember','Keep synthetic invoices private','--approve');
+      const b = run('edit',a.id,'Keep synthetic validation logs for 60 days');
+      const find = id => lib.readLessons().find(l => l.meta.id === id);
+      const parent = find(a.id), proposal = find(b.id);
+      const rename = fs.renameSync;
+      const fault = t.mock.method(fs,'renameSync',(from,to) => {
+        if (to === proposal.file) throw Object.assign(Error(),{code:'ENOSPC'});
+        return rename(from,to);
+      });
+      assert.equal(run('review').status,'refused');
+      fault.mock.restore();
+      const rewrite = (file,from,to) => fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace(from,to));
+      if (change === 'parent-note') fs.appendFileSync(parent.file,'\nOwner note');
+      if (change === 'parent-rule') rewrite(parent.file,'30 days','45 days');
+      if (change === 'missing-parent') fs.unlinkSync(parent.file);
+      if (change === 'ambiguous-parent') fs.copyFileSync(parent.file,parent.file + '.md');
+      if (change === 'foreign-parent') {
+        const dir = path.join(process.env.ZAKERA_LESSONS,'other');
+        fs.mkdirSync(dir);
+        fs.renameSync(parent.file,path.join(dir,'parent.md'));
+      }
+      if (change === 'unrelated-parent') {
+        rewrite(parent.file,'id: ' + a.id,'id: unrelated-parent');
+      }
+      if (change === 'proposal-note') fs.appendFileSync(proposal.file,'\nOwner note');
+      if (change === 'proposal-rule') rewrite(proposal.file,'60 days','90 days');
+      if (change === 'proposal-base') rewrite(proposal.file,proposal.meta.base_revision,'0'.repeat(64));
+      if (change === 'proposal-edge') rewrite(proposal.file,'supersedes: ' + a.id,'supersedes: ' + unrelated.id);
+      if (change === 'forged-rereview') rewrite(proposal.file,'status: proposed','status: proposed\nintegrity: changed');
+      if (change === 'retired-proposal') integrity.retire(find(b.id));
+      if (change === 'revoked-approval') integrity.lifecycle(find(b.id),{status:'rejected'});
+      if (change === 'superseded-again') {
+        const c = run('remember','Keep synthetic validation logs for 90 days');
+        const next = find(c.id);
+        rewrite(next.file,'status: proposed',`status: approved\napproved_at: 2026-01-01\nsupersedes: ${a.id}`);
+        integrity.approval(find(c.id));
+      }
+      if (change === 'stale-review') answer.mock.mockImplementationOnce(() => {
+        fs.appendFileSync(proposal.file,'\nChanged during confirmation');
+        return 'yes';
+      });
+      if (change === 'legacy-no-revision') {
+        const ledger = integrity.load();
+        delete ledger.records[integrity.key('shop',b.id)].approval_revision;
+        fs.writeFileSync(path.join(process.env.ZAKERA_LESSONS,'.zakera-integrity.json'),JSON.stringify(ledger));
+      }
+      const ledgerBefore = integrity.load();
+      assert.equal(run('review').status,'conflict');
+      assert.deepEqual(integrity.load(),ledgerBefore);
+      assert.equal(find(b.id).meta.status,'proposed');
+      assert.equal(find(unrelated.id)?.meta.status,'approved');
+      assert.equal(integrity.load().records[integrity.key('shop',b.id)].supersedes[0],a.id);
+      assert.ok(!run('list').lessons.some(l => [a.id,b.id].includes(l.id)));
+    });
+  }
+});
+
+test('F01: ledger write interruptions are retryable without rewriting trusted edges', async t => {
+  for (const stage of [1,2]) await t.test('ledger rename ' + stage, t => {
+    const {run} = fixture(t);
+    const integrity = require('../lib/integrity.cjs');
+    const a = run('remember','Keep synthetic interruption logs for 30 days','--approve');
+    const b = run('edit',a.id,'Keep synthetic interruption logs for 60 days');
+    const proposal = lib.readLessons().find(l => l.meta.id === b.id);
+    const before = fs.readFileSync(proposal.file,'utf8');
+    const rename = fs.renameSync;
+    let writes = 0;
+    const fault = t.mock.method(fs,'renameSync',(from,to) => {
+      if (String(to).endsWith('.zakera-integrity.json') && ++writes === stage) throw Object.assign(Error(),{code:'ENOSPC'});
+      return rename(from,to);
+    });
+    assert.equal(run('review').status,'refused');
+    fault.mock.restore();
+    assert.equal(fs.readFileSync(proposal.file,'utf8'),before);
+    assert.equal(lib.readLessons().find(l => l.meta.id === a.id).meta.status,stage === 1 ? 'approved' : 'superseded');
+    const record = integrity.load().records[integrity.key('shop',b.id)];
+    if (stage === 2) assert.equal(record.approval_revision,proposal.revision);
+    else assert.equal(record,undefined);
+    assert.equal(run('review').status,'success');
+    assert.deepEqual(run('list').lessons.map(l => l.id),[b.id]);
+    assert.deepEqual(integrity.load().records[integrity.key('shop',b.id)].supersedes,[a.id]);
+  });
+});
+
 test('T04: backup restore after a confirmed forget requires review and enrolled successor can be reapproved',t=>{
   const {run}=fixture(t);
   const first=run('remember','Always keep a synthetic audit record.','--approve');
