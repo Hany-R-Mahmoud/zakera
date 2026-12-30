@@ -1,3 +1,5 @@
+[اقرأ بالعربية](https://github.com/Hany-R-Mahmoud/zakera/blob/main/README.ar.md)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.svg">
   <img alt="zakera: approved lessons for every coding agent, found by meaning, all on your Mac" src="docs/images/hero-light.svg">
