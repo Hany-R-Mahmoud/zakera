@@ -166,6 +166,47 @@ test('CLI aliases agree and JSON never answers a confirmation', t => {
   assert.deepEqual(cli(0,'show',proposal.id), cli(0,'lesson','show',proposal.id));
   assert.equal(cli(4,'show','L-missing').status, 'not_found');
   assert.equal(cli(2,'forget',proposal.id).status, 'refused');
+  require('../lib/lesson-write.cjs').locked(() => {
+    assert.equal(cli(3,'remember','Keep shipments private').status,'conflict');
+  });
+  assert.equal(cli(0,'remember','Keep shipments private').status,'pending');
+});
+
+test('two installations reviewing the same proposal can publish only one decision', t => {
+  const { run, answer, tmp } = fixture(t);
+  const { id } = run('remember','Review shipment totals before billing');
+  const other = path.join(tmp,'other');
+  fs.mkdirSync(other);
+  // Pause the first reviewer after preview. Let a second installation finish first.
+  answer.mock.mockImplementationOnce(() => {
+    const child = spawnSync(process.execPath, ['-e', `
+      const terminal = require('./lib/terminal.cjs');
+      terminal.atTerminal = () => true;
+      terminal.answer = () => 'yes';
+      process.exitCode = require('./lib/manage.cjs').main(['review','--project','shop']);
+    `], { cwd: path.join(__dirname,'..'), env: { ...process.env, HOME: other, ZAKERA_HOME: other } });
+    assert.equal(child.status, 0);
+    return 'yes';
+  });
+  assert.equal(run('review').status,'conflict');
+  assert.deepEqual(run('list').lessons.map(l=>l.id),[id]);
+});
+
+test('a stopped proposal batch reports committed rows and the unattempted tail', t => {
+  fixture(t);
+  const child = spawnSync(process.execPath, ['-e', `
+    const fs = require('node:fs'), open = fs.openSync;
+    let locks = 0;
+    fs.openSync = (file,...args) => {
+      if (String(file).endsWith('.zakera-write.lock') && ++locks === 2) throw Object.assign(Error(),{code:'EEXIST'});
+      return open(file,...args);
+    };
+    process.exitCode = require('./lib/lesson-cli.cjs').main(['propose','--stdin']);
+  `], { cwd:path.join(__dirname,'..'), input:JSON.stringify({lessons:[1,2,3].map(n=>({project:'shop',rule:'Keep receipts for '+n+' years'}))}) });
+  assert.equal(child.status,2);
+  const report = JSON.parse(child.stdout);
+  assert.deepEqual([report.status,report.failed_row,report.unattempted],['conflict',2,1]);
+  assert.deepEqual(lib.readLessons().map(l=>l.meta.id),[report.proposed[0].id]);
 });
 
 test('review, reject edit, pin, archive, trash and purge stay scoped', t => {
@@ -224,6 +265,62 @@ test('revert proposes a new version, stale confirmation fails and purge never re
   run('forget', second.id);
   run('lesson','purge', second.id);
   assert.equal(run('list').lessons.length, 0);
+});
+
+test('repeated reverts stay pending and preserve all versions', t => {
+  const {run} = fixture(t);
+  let current = run('remember','Keep logs for 10 days','--approve');
+  for (const days of [20,10,30,10]) {
+    const proposal = days === 10 ? run('lesson','revert',current.id,'--version','1')
+      : run('edit',current.id,`Keep logs for ${days} days`);
+    assert.equal(proposal.status,'pending');
+    assert.equal(run('list').lessons[0].id,current.id);
+    run('review');
+    current = run('list').lessons[0];
+    assert.equal(current.id,proposal.id);
+  }
+  assert.deepEqual(run('history',current.id).lessons.map(l=>l.version),[1,2,3,4,5]);
+});
+
+test('expired proposals stay reviewable and repeating edits cannot rebase silently', t => {
+  const {run} = fixture(t);
+  const parent = run('remember','Keep audit logs for 30 days','--approve');
+  const edit = () => run('edit',parent.id,'Keep audit logs for 45 days');
+  const proposal = edit();
+  const find = id => lib.readLessons().find(l=>l.meta.id===id);
+  require('../lib/lesson-cli.cjs').update(find(proposal.id),{expires:'2000-01-01'});
+  const original = find(proposal.id).meta.base_revision;
+  assert.equal(run('review','--json').lessons[0].expires,'2000-01-01');
+  assert.equal(edit().lesson_status,'expired');
+  assert.equal(run('list','--status','expired').lessons[0].id,proposal.id);
+  const candidate = run('clean','--dry-run').candidates.find(c=>c.kind==='proposal');
+  assert.equal(candidate.sources[0].expires,'2000-01-01');
+  fs.appendFileSync(find(parent.id).file,'\nOwner change');
+  assert.equal(edit().status,'conflict');
+  assert.equal(find(proposal.id).meta.base_revision,original);
+  assert.equal(run('review').status,'conflict');
+  assert.equal(run('review','--candidate',candidate.key,'--ignore').status,'success');
+  assert.equal(run('review','--json').lessons.length,0);
+});
+
+test('purge distinguishes missing predecessors from ambiguous ones before dropping the index', t => {
+  const {run,confirm} = fixture(t);
+  const a = run('remember','Keep reports for 30 days','--approve');
+  const b = run('edit',a.id,'Keep reports for 60 days');
+  run('review');
+  run('forget',b.id);
+  const file = lib.readLessons().find(l=>l.meta.id===a.id).file;
+  const index = path.join(process.env.ZAKERA_HOME,'state','index.sqlite');
+  fs.mkdirSync(path.dirname(index),{recursive:true});
+  fs.writeFileSync(index,'intact');
+  fs.copyFileSync(file,file+'.md');
+  assert.equal(run('lesson','purge',b.id).status,'conflict');
+  assert.equal(fs.readFileSync(index,'utf8'),'intact');
+  fs.unlinkSync(file+'.md');
+  fs.unlinkSync(file);
+  confirm.mock.mockImplementationOnce(text => /missing/i.test(text));
+  assert.equal(run('lesson','purge',b.id).status,'success');
+  assert.equal(lib.readLessons().length,0);
 });
 
 test('restore refuses a stale preview without offering recovery or touching the index', t => {
@@ -317,4 +414,330 @@ test('private recovery, cross-home import, hostile links and duplicate imports',
   assert.equal(run('import', dir).skipped, 1);
   assert.equal(run('list').lessons.length, 0);
   assert.equal(run('review','--json').lessons[0].rule, original.rule);
+});
+
+function transferBundle(tmp, rows, name = 'bundle') {
+  const dir = path.join(tmp, name);
+  fs.mkdirSync(dir);
+  rows.forEach((row,i) => fs.writeFileSync(path.join(dir, String(i).padStart(2,'0') + '.md'),
+    lib.serializeLesson({ type:'lesson', id:'source-' + i, project:'foreign', kind:'decision', version:1,
+      status:'approved', ...row.meta }, '# ' + row.rule)));
+  return dir;
+}
+
+test('R04 import reports invalid rows separately and honors the inclusive 180-day rejection window', t => {
+  const {run,tmp,confirm} = fixture(t);
+  const today = '2026-06-30';
+  t.mock.method(lib,'todayISO',() => today);
+  const rules = [179,180,181].map(age => 'Keep synthetic receipts for ' + age + ' days');
+  const local = path.join(process.env.ZAKERA_LESSONS,'shop');
+  fs.mkdirSync(local,{recursive:true});
+  rules.forEach((rule,i) => fs.writeFileSync(path.join(local,'rejected-' + i + '.md'),lib.serializeLesson({
+    type:'lesson', id:'reject-' + i, project:'shop', kind:'decision', status:'rejected', rejected_at:lib.addDays(today,-[179,180,181][i]),
+  },'# ' + rule)));
+  const rows = rules.map(rule => ({rule}));
+  rows.push({rule:'Keep the synthetic ledger private',meta:{kind:'invalid-private-value'}},rows[2]);
+  const dir = transferBundle(tmp,rows);
+  const before = lib.readLessons().map(l => [l.file,l.revision]);
+  confirm.mock.mockImplementationOnce(message => {
+    assert.match(message,/\[shop\].*proposals: 1\. Duplicates: 1\. Rejected: 3/);
+    assert.match(message,/Row 3 \[decision\]: Keep synthetic receipts for 181 days/);
+    assert.match(message,/Row 4: invalid_kind/);
+    assert.doesNotMatch(message,/invalid-private-value/);
+    return false;
+  });
+  const cancelled = run('import',dir);
+  assert.equal(cancelled.status,'cancelled');
+  assert.deepEqual(cancelled.reasons,[{row:1,reason:'previously_rejected'},{row:2,reason:'previously_rejected'},
+    {row:4,reason:'invalid_kind'},{row:5,reason:'duplicate_rule'}]);
+  assert.deepEqual(lib.readLessons().map(l => [l.file,l.revision]),before);
+  const writer = require('../lib/lesson-cli.cjs');
+  assert.equal(writer.proposeOne({project:'shop',rule:rules[0]},today).rejected,'previously_rejected');
+  assert.equal(writer.proposeOne({project:'shop',rule:rules[1]},today).rejected,'previously_rejected');
+  const imported = run('import',dir);
+  assert.equal(imported.status,'pending');
+  assert.equal(imported.ids.length,1);
+  assert.deepEqual(imported.reasons,cancelled.reasons);
+  assert.equal(run('list').lessons.length,0);
+  assert.equal(lib.readLessons().find(l => l.meta.id === imported.ids[0]).meta.status,'proposed');
+});
+
+test('R04 old or missing rejection dates do not bypass another blocker or revive an expired proposal', t => {
+  const {run,tmp} = fixture(t);
+  const today = '2026-06-30';
+  t.mock.method(lib,'todayISO',() => today);
+  const writer = require('../lib/lesson-cli.cjs');
+  const local = path.join(process.env.ZAKERA_LESSONS,'shop');
+  fs.mkdirSync(local,{recursive:true});
+  const scenarios = [
+    {status:'rejected',reason:'previously_rejected'},
+    {status:'rejected',updated:lib.addDays(today,-180),reason:'previously_rejected'},
+    {status:'rejected',updated:lib.addDays(today,-181)},
+    {status:'approved',expires:'2000-01-01'},
+    {status:'proposed',expires:'2000-01-01',reason:'duplicate_rule'},
+    {status:'archived',reason:'restore_required'},
+    {status:'deleted',reason:'deleted'},
+    {status:'superseded',reason:'superseded'},
+    {status:'approved',reason:'duplicate_rule'},
+  ];
+  scenarios.forEach((fields,i) => {
+    const rule = 'Preserve synthetic boundary number ' + i;
+    const meta = {type:'lesson',project:'shop',id:'boundary-' + i,kind:'decision',version:1,...fields};
+    delete meta.reason;
+    fs.writeFileSync(path.join(local,i + '.md'),lib.serializeLesson(meta,'# ' + rule));
+    if (i >= 4) fs.writeFileSync(path.join(local,i + '-old.md'),lib.serializeLesson({
+      type:'lesson',project:'shop',id:'old-' + i,status:'rejected',rejected_at:lib.addDays(today,-181),
+    },'# ' + rule));
+    const dir = transferBundle(tmp,[{rule}], 'boundary-' + i);
+    const before = lib.readLessons().map(l => [l.file,l.revision]);
+    const result = run('import',dir);
+    if (fields.reason) {
+      assert.equal(result.reasons[0].reason,fields.reason);
+      assert.deepEqual(lib.readLessons().map(l => [l.file,l.revision]),before);
+      const direct = writer.proposeOne({project:'shop',rule},today);
+      if (fields.reason === 'duplicate_rule') assert.ok(direct.renewed);
+      else assert.equal(direct.rejected,fields.reason);
+    } else {
+      assert.equal(result.status,'pending');
+      assert.equal(result.ids.length,1);
+      assert.equal(lib.readLessons().find(l => l.meta.id === result.ids[0]).meta.status,'proposed');
+    }
+  });
+});
+
+test('R04 import rechecks the store but writes only the displayed input snapshot', t => {
+  const {run,tmp,confirm} = fixture(t);
+  const dir = transferBundle(tmp,[{rule:'Keep synthetic order totals in cents'}]);
+  for (const change of [
+    () => run('remember','Keep a separate synthetic owner proposal'),
+    () => fs.appendFileSync(lib.readLessons()[0].file,'\nOwner edit'),
+    () => fs.unlinkSync(lib.readLessons()[0].file),
+  ]) {
+    let expected;
+    confirm.mock.mockImplementationOnce(() => {
+      change();
+      expected = lib.readLessons().map(l => [l.file,l.revision]);
+      return true;
+    });
+    assert.equal(run('import',dir).status,'conflict');
+    assert.deepEqual(lib.readLessons().map(l => [l.file,l.revision]),expected);
+  }
+  confirm.mock.mockImplementationOnce(message => {
+    assert.match(message,/Keep synthetic order totals in cents/);
+    fs.writeFileSync(path.join(dir,'00.md'),'unshown replacement');
+    return true;
+  });
+  assert.equal(run('import',dir).status,'pending');
+  assert.equal(lib.readLessons()[0].rule,'Keep synthetic order totals in cents');
+});
+
+test('R04 a failed second import row retains successful IDs and retries without modifying them', t => {
+  const {run,tmp} = fixture(t);
+  run('remember','Preserve the synthetic owners existing proposal');
+  const dir = transferBundle(tmp,[1,2,3].map(n => ({rule:'Keep synthetic invoices for ' + n + ' years'})));
+  const link = fs.linkSync;
+  let writes = 0;
+  const fault = t.mock.method(fs,'linkSync',(from,to) => {
+    if (String(to).endsWith('.md') && ++writes === 2) throw Object.assign(Error('private disk detail'),{code:'ENOSPC'});
+    return link(from,to);
+  });
+  const failed = run('import',dir);
+  fault.mock.restore();
+  assert.equal(failed.status,'refused');
+  assert.equal(failed.failure,'ENOSPC');
+  assert.equal(failed.failed_row,2);
+  assert.deepEqual(failed.remaining,[2,3]);
+  assert.equal(failed.ids.length,1);
+  assert.doesNotMatch(JSON.stringify(failed),/private disk detail/);
+  const saved = lib.readLessons().map(l => [l.file,l.revision]);
+  const retry = run('import',dir);
+  assert.equal(retry.status,'pending');
+  assert.equal(retry.duplicates,1);
+  assert.equal(retry.ids.length,2);
+  const after = lib.readLessons();
+  assert.equal(after.length,4);
+  assert.deepEqual(after.filter(l => saved.some(([file]) => file === l.file)).map(l => [l.file,l.revision]),saved);
+  assert.equal(new Set([...failed.ids,...retry.ids]).size,3);
+  assert.ok(fs.readdirSync(path.dirname(after[0].file)).every(name => name.endsWith('.md')));
+});
+
+test('R04 import reports a committed row even if its temporary cleanup fails', t => {
+  const {run,tmp} = fixture(t);
+  const dir = transferBundle(tmp,[1,2].map(n => ({rule:'Keep synthetic cleanup receipt ' + n})));
+  const rm = fs.rmSync;
+  let failedOnce = false;
+  const fault = t.mock.method(fs,'rmSync',(file,...args) => {
+    if (!failedOnce && String(file).endsWith('.tmp')) {
+      failedOnce = true;
+      throw Object.assign(Error(),{code:'EACCES'});
+    }
+    return rm(file,...args);
+  });
+  const failed = run('import',dir);
+  fault.mock.restore();
+  assert.equal(failed.status,'refused');
+  assert.equal(failed.ids.length,1);
+  assert.deepEqual(failed.remaining,[2]);
+  assert.equal(lib.readLessons()[0].meta.id,failed.ids[0]);
+  const before = lib.readLessons()[0].revision;
+  const retry = run('import',dir);
+  assert.equal(retry.ids.length,1);
+  assert.equal(lib.readLessons().find(l => l.meta.id === failed.ids[0]).revision,before);
+});
+
+test('R04 import refuses unsafe structure, links, oversized files and unsafe parents before writing', t => {
+  const {run,tmp} = fixture(t);
+  for (const bad of ['structure','symlink','hardlink','large','directory']) {
+    const dir = transferBundle(tmp,[{rule:'Keep valid synthetic manifest records'}],bad);
+    const file = path.join(dir,'99.md');
+    if (bad === 'structure') fs.writeFileSync(file,'# not a portable lesson');
+    if (bad === 'symlink') fs.symlinkSync(path.join(dir,'00.md'),file);
+    if (bad === 'hardlink') fs.linkSync(path.join(dir,'00.md'),file);
+    if (bad === 'large') fs.writeFileSync(file,'x'.repeat(65537));
+    if (bad === 'directory') fs.mkdirSync(path.join(dir,'.pending'));
+    assert.equal(run('import',dir).status,'refused',bad);
+    assert.equal(lib.readLessons().length,0,bad);
+  }
+  const safe = transferBundle(tmp,[{rule:'Keep synthetic parent paths private'}],'safe');
+  const link = path.join(tmp,'linked');
+  fs.symlinkSync(safe,link);
+  assert.equal(run('import',link).status,'refused');
+  assert.equal(lib.readLessons().length,0);
+});
+
+test('R04 export validates the last row before creating any destination and cleans short writes', t => {
+  const {run,tmp} = fixture(t);
+  run('remember','Keep synthetic export receipts private');
+  const second = run('remember','Keep synthetic export prices in cents');
+  const lesson = lib.readLessons().find(l => l.meta.id === second.id);
+  require('../lib/lesson-cli.cjs').update(lesson,{version:'invalid'});
+  const invalid = path.join(tmp,'invalid');
+  assert.equal(run('export',invalid).status,'refused');
+  assert.equal(fs.existsSync(invalid),false);
+  require('../lib/lesson-cli.cjs').update(lib.readLessons().find(l => l.meta.id === second.id),{version:1});
+  const write = fs.writeFileSync;
+  let staged = 0;
+  const fault = t.mock.method(fs,'writeFileSync',(file,data,...args) => {
+    if (typeof file === 'number' && ++staged === 2) {
+      write(file,Buffer.from(data).subarray(0,20));
+      throw Object.assign(Error('private storage detail'),{code:'ENOSPC'});
+    }
+    return write(file,data,...args);
+  });
+  const disk = path.join(tmp,'disk');
+  const failed = run('export',disk);
+  fault.mock.restore();
+  assert.equal(failed.status,'refused');
+  assert.equal(failed.failure,'ENOSPC');
+  assert.deepEqual(failed.leftovers,[]);
+  assert.equal(fs.existsSync(disk),false);
+  assert.doesNotMatch(JSON.stringify(failed),/private storage detail/);
+  assert.equal(run('export',disk).status,'success');
+});
+
+test('R04 export never removes foreign pending entries, identical replacements or racing destinations', t => {
+  const {run,tmp} = fixture(t);
+  run('remember','Keep synthetic export ownership intact');
+  const root = fs.realpathSync(tmp);
+  const mkdir = fs.mkdirSync;
+  const pending = path.join(root,'pending-owner');
+  let injected = false;
+  let fault = t.mock.method(fs,'mkdirSync',(dir,...args) => {
+    const result = mkdir(dir,...args);
+    if (dir === pending && !injected) { injected = true; mkdir(path.join(dir,'.pending')); }
+    return result;
+  });
+  assert.equal(run('export',pending).status,'refused');
+  fault.mock.restore();
+  assert.ok(fs.statSync(path.join(pending,'.pending')).isDirectory());
+  for (const phase of ['staged','published']) {
+    const dir = path.join(root,phase);
+    const link = fs.linkSync;
+    let replaced = false;
+    fault = t.mock.method(fs,'linkSync',(from,to) => {
+      if (!replaced && String(to).startsWith(dir + path.sep)) {
+        replaced = true;
+        if (phase === 'published') {
+          link(from,to);
+          const text = fs.readFileSync(to);
+          fs.renameSync(to,to + '.owner-copy');
+          fs.writeFileSync(to,text);
+          return;
+        }
+        const text = fs.readFileSync(from);
+        fs.renameSync(from,from + '.owner-copy');
+        fs.writeFileSync(from,text);
+        throw Object.assign(Error(),{code:'ENOSPC'});
+      }
+      return link(from,to);
+    });
+    const result = run('export',dir);
+    fault.mock.restore();
+    assert.equal(result.status,'refused');
+    assert.ok(result.leftovers.length);
+    const foreign = path.join(dir,phase === 'staged' ? '.pending/0.md' : '0.md');
+    assert.match(fs.readFileSync(foreign,'utf8'),/Keep synthetic export ownership intact/);
+    assert.equal(run('import',dir).status,'refused');
+  }
+  const racing = path.join(root,'racing');
+  fault = t.mock.method(fs,'mkdirSync',(dir,...args) => {
+    if (dir === racing) { mkdir(dir); throw Object.assign(Error(),{code:'EEXIST'}); }
+    return mkdir(dir,...args);
+  });
+  assert.equal(run('export',racing).status,'refused');
+  fault.mock.restore();
+  assert.deepEqual(fs.readdirSync(racing),[]);
+});
+
+test('R04 export reports failed cleanup and keeps an incomplete publication unimportable', t => {
+  const {run,tmp} = fixture(t);
+  run('remember','Keep synthetic export cleanup explicit');
+  const dir = path.join(fs.realpathSync(tmp),'cleanup');
+  const stage = path.join(dir,'.pending');
+  const rmdir = fs.rmdirSync;
+  const unlink = fs.unlinkSync;
+  const markerFault = t.mock.method(fs,'rmdirSync',(file,...args) => {
+    if (file === stage) throw Object.assign(Error(),{code:'EACCES'});
+    return rmdir(file,...args);
+  });
+  const cleanupFault = t.mock.method(fs,'unlinkSync',(file,...args) => {
+    if (file === path.join(dir,'0.md')) throw Object.assign(Error(),{code:'EACCES'});
+    return unlink(file,...args);
+  });
+  const failed = run('export',dir);
+  markerFault.mock.restore();
+  cleanupFault.mock.restore();
+  assert.equal(failed.status,'refused');
+  assert.equal(failed.failure,'EACCES');
+  assert.deepEqual(failed.leftovers,['.pending','destination']);
+  assert.ok(fs.statSync(stage).isDirectory());
+  assert.ok(fs.statSync(path.join(dir,'0.md')).isFile());
+  assert.equal(run('import',dir).status,'refused');
+});
+
+test('R04 Arabic portable export excludes evidence, secrets and lifecycle authority until local review', t => {
+  const {run,tmp,home} = fixture(t);
+  const project = 'المتجر';
+  const dir = path.join(process.env.ZAKERA_LESSONS,project);
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(path.join(dir,'arabic.md'),lib.serializeLesson({type:'lesson',id:'source-authority',project,kind:'decision',
+    version:7,status:'approved',approved_at:'2026-01-01',source:'private evidence',evidence:'DO NOT EXPORT'},
+  '# احفظ سجل المراجعة في /Users/synthetic/private واستخدم الرمز sk-abcdefghijklmnop123456\n\n## Evidence\nDO NOT EXPORT'));
+  fs.writeFileSync(path.join(dir,'deleted.md'),lib.serializeLesson({type:'lesson',id:'deleted',project,kind:'decision',status:'deleted'},'# لا تنقل الدروس المحذوفة'));
+  const bundle = path.join(tmp,'arabic-export');
+  assert.equal(manage.execute(['export',bundle,'--project',project]).count,1);
+  const text = fs.readFileSync(path.join(bundle,'0.md'),'utf8');
+  assert.doesNotMatch(text,/DO NOT EXPORT|private evidence|approved_at|status: approved|\/Users\/synthetic|sk-abcdefghijklmnop123456/);
+  assert.match(text,/\[path\]/);
+  home('arabic-target');
+  const imported = manage.execute(['import',bundle,'--project',project]);
+  assert.equal(imported.status,'pending');
+  assert.notEqual(imported.ids[0],'source-authority');
+  const lesson = lib.readLessons()[0];
+  assert.equal(lesson.meta.version,'1');
+  assert.equal(lesson.meta.status,'proposed');
+  assert.equal(lesson.meta.supersedes,undefined);
+  assert.equal(manage.execute(['list','--project',project]).lessons.length,0);
+  assert.equal(manage.execute(['review','--project',project]).status,'success');
+  assert.equal(manage.execute(['list','--project',project]).lessons.length,1);
 });

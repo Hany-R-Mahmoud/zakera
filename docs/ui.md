@@ -22,6 +22,9 @@ Five sections, opening directly on **Library** (no stats dashboard first):
 
 ## Security model
 
+- The printed URL remains usable until shutdown. Terminal scrollback and the browser opener may expose it. Use `--no-open` to skip the opener; reopen the original private link if the browser fails to start or a reload loses authentication.
+- Unsafe or ambiguous lesson IDs cannot produce copyable commands. Review the Markdown ID and scope manually. A busy store returns HTTP 409; retry after the other writer finishes. Drafts stay in the open page, not on disk.
+- The inbox shows overdue proposals without reactivating them. Its rejection command opens `zakera review --candidate KEY` for that revision. Type `no` to reject or press Enter to cancel. The legacy CLI `zakera lesson reject ID` still works without a terminal for compatibility. It does not have this preview or confirmation. Rejection blocks repeats for 180 days.
 - **On-demand loopback only**: binds strictly to `127.0.0.1` on an ephemeral port (`0`) by default. Closing the server (`Ctrl+C`, `SIGTERM`, or UI close button) stops only the UI server, never the embedding engine.
 - **Session authentication**: generates a random 32-byte token per run and prints `http://127.0.0.1:<port>/#token=<token>`. The fragment is never sent over HTTP or `Referer`. The client strips it from the address bar via `history.replaceState` and sends `X-Zakera-Token` on every `/api/*` request (verified with `crypto.timingSafeEqual`).
 - **Host, Origin, and Fetch guards**: rejects mismatched `Host` headers on all routes (DNS rebinding protection), checks `Sec-Fetch-Site` when sent, and requires exact `Origin` match on `POST` requests.

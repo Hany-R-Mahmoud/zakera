@@ -205,6 +205,31 @@ test('UI journey: empty state, Egyptian proposal, redaction, search with model s
   assert.equal(review.status, 200);
   assert.equal(review.json.semantic, 'unavailable');
 
+  const dir = path.join(zakeraHome, 'lessons', 'shop');
+  const lock = path.join(dir, '..', '.zakera-write.lock');
+  fs.writeFileSync(lock, 'other writer');
+  const busy = await req(info.port, '/api/lessons/propose', {
+    method: 'POST', headers: postAuth, body: { scope: 'shop', rule: 'Keep the invoice total in piastres.' },
+  });
+  assert.equal(busy.status, 409);
+  assert.equal(busy.json.failure, 'STORE_BUSY');
+  assert.equal(fs.readFileSync(lock, 'utf8'), 'other writer');
+  fs.unlinkSync(lock);
+
+  for (const id of ['legacy-1', 'legacy name', '--flag']) {
+    const file = path.join(dir, 'legacy.md');
+    fs.writeFileSync(file, `---\ntype: lesson\nid: ${id}\nproject: shop\nstatus: proposed\nexpires: 2020-01-01\n---\n# Keep the invoice total in piastres.\n`);
+    const detail = await req(info.port, `/api/lesson?scope=shop&id=${encodeURIComponent(id)}`, { headers: auth });
+    const inbox = await req(info.port, '/api/review?scope=shop', { headers: auth });
+    const candidate = inbox.json.candidates.find(c => c.sources[0].id === id);
+    assert.equal(candidate.sources[0].lesson_status, 'expired');
+    for (const view of [detail.json, candidate]) {
+      if (id === 'legacy-1') assert.equal(view.terminalCommands.reject, `zakera review --candidate ${candidate.key} --project shop`);
+      else assert.deepEqual(view.terminalCommands, {});
+    }
+    fs.unlinkSync(file);
+  }
+
   // Backup creation works and appears in /api/data
   const bk = await req(info.port, '/api/data/backup', { method: 'POST', headers: postAuth, body: {} });
   assert.equal(bk.status, 200);

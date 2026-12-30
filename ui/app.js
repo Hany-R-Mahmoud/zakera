@@ -110,6 +110,11 @@
       diffTarget: 'النسخة المقارنة',
       diffNone: 'لا توجد فروق نصية بين النسختين.',
       conflictKeepDraft: 'تغيّرت نسخة الدرس على القرص. تم الاحتفاظ بمسودتك حتى تراجع النسخة الأحدث.',
+      storeBusy: 'المخزن مشغول بكاتب آخر. انتظر انتهاءه ثم حاول مجددًا. مسودتك محفوظة.',
+      commandsBlocked: 'الأوامر محجوبة: المعرّف غير آمن أو ملتبس. راجع معرّف الدرس والنطاق في ملف Markdown ثم أعد التحميل؛ لم يتم تعديل الملف.',
+      expiredProposal: 'انتهت مهلة المقترح. لا يصل للوكلاء؛ راجع النص والتاريخ مجددًا في الطرفية قبل القرار.',
+      mergeOriginals: 'الأصول النشطة للدمج',
+      mergeIncomplete: 'ليست كل أصول الدمج نشطة. لا يمكن اعتماد دمج ناقص؛ راجع الأصول في الطرفية.',
       reloadLatest: 'تحميل الأحدث (مع إبقاء مسودتي)',
       pendingTitle: 'بانتظار التأكيد في الطرفية',
       pendingCheck: 'تحقق من الحالة',
@@ -123,6 +128,8 @@
         conflict: 'تعارض في النسخة — أعد المراجعة',
         missing: 'الدرس غير موجود حاليًا',
         refreshed: 'تم تحديث الحالة من المحرك',
+        blocked: 'الأمر محجوب — راجع المعرّف والنطاق',
+        expired: 'انتهت مهلة المقترح — أعد المراجعة',
       },
       reviewTitle: 'صندوق المراجعة',
       reviewReadOnlyNote: 'فتح هذه الصفحة لا يبدأ أي تنظيف تلقائي ولا يغيّر الملفات.',
@@ -182,10 +189,11 @@
       noBackups: 'لا توجد نسخ احتياطية بعد.',
       restoreBackupTerm: 'استعادة في الطرفية',
       transferTitle: 'معاينة التصدير والاستيراد',
-      exportNote: 'سيتم تصدير الدروس غير المحذوفة وغير المرفوضة كمقترحات منقّحة في النطاق المحدد:',
+      exportNote: 'عدد تقديري للدروس غير المحذوفة وغير المرفوضة، وليس ضمانًا للتصدير:',
+      transferLimits: 'النقل ليس نسخة احتياطية: ينقل القاعدة وبيانات محدودة فقط، لا الدليل والتاريخ الكامل. التنقيح غير شامل؛ راجع الملفات. الطرفية تفحص كل صف وتعرض النتيجة الفعلية. استخدم مجلد تصدير جديدًا ومجلد استيراد موجودًا بدل مسارات المثال.',
       importNote: 'الاستيراد يتم من الطرفية كمقترحات تتطلب موافقة بشرية:',
       privacyTitle: 'الخصوصية والتخزين',
-      privacyBody: 'تبقى الدروس والإعدادات والنسخ الاحتياطية على جهازك فقط. عند حقن درس داخل جلسة وكيل يُرسل نصه ضمن سياق مزوّد الوكيل.',
+      privacyBody: 'تبقى الدروس والإعدادات والنسخ الاحتياطية على جهازك فقط. عند حقن درس داخل جلسة وكيل يُرسل نصه ضمن سياق مزوّد الوكيل. رابط الجلسة سر: قد يبقى في سجل الطرفية ووسيط فتح المتصفح. لا تشاركه أو تصوّره؛ أغلق الواجهة لإبطاله.',
       footerNote: 'محلي فقط · لا أصول خارجية · لا تحليلات',
       refresh: 'تحديث',
       candidateKinds: {
@@ -316,6 +324,11 @@
       diffTarget: 'Compared version',
       diffNone: 'No text differences between these two versions.',
       conflictKeepDraft: 'The lesson changed on disk. Your draft was kept so you can compare against the latest version.',
+      storeBusy: 'Another writer is using the store. Wait for it to finish, then retry. Your draft was kept.',
+      commandsBlocked: 'Commands blocked: unsafe or ambiguous ID. Check the lesson ID and scope in Markdown, then reload; no file was changed.',
+      expiredProposal: 'This proposal expired. Agents do not receive it; review its text and expiry again in Terminal before deciding.',
+      mergeOriginals: 'Active merge originals',
+      mergeIncomplete: 'Not all merge originals are active. An incomplete merge cannot be approved; inspect the originals in Terminal.',
       reloadLatest: 'Reload latest (keep draft)',
       pendingTitle: 'Pending Terminal confirmation',
       pendingCheck: 'Check status',
@@ -329,6 +342,8 @@
         conflict: 'Version conflict — review again',
         missing: 'Lesson no longer exists',
         refreshed: 'Refreshed from store',
+        blocked: 'Command blocked — check ID and scope',
+        expired: 'Proposal expired — review again',
       },
       reviewTitle: 'Review Inbox',
       reviewReadOnlyNote: 'Opening this page does not trigger cleanup or modify any file.',
@@ -388,10 +403,11 @@
       noBackups: 'No backups yet.',
       restoreBackupTerm: 'Restore (Terminal)',
       transferTitle: 'Export & Import preview',
-      exportNote: 'Exports non-deleted, non-rejected lessons as redacted proposals in this scope:',
+      exportNote: 'Estimated non-deleted, non-rejected lessons, not a guaranteed export count:',
+      transferLimits: 'Transfer is not a backup: it carries the rule and limited metadata, not evidence or full history. Redaction is not exhaustive; inspect the files. Terminal validates each row and reports actual results. Replace the example paths with a new export folder and an existing import folder.',
       importNote: 'Imports run in Terminal as proposals awaiting human approval:',
       privacyTitle: 'Privacy & storage',
-      privacyBody: 'Lessons, settings, and backups stay on this machine. Injecting a lesson sends its text inside the agent provider context.',
+      privacyBody: 'Lessons, settings, and backups stay on this machine. Injecting a lesson sends its text inside the agent provider context. The session URL is a secret: it may remain in Terminal scrollback and browser-opener arguments. Do not share or screenshot it; close the UI to invalidate it.',
       footerNote: 'Local only · no external assets · no analytics',
       refresh: 'Refresh',
       candidateKinds: {
@@ -565,9 +581,15 @@
   }
 
   function addPending(item) {
+    const blocked = !item.command;
     const exists = state.pending.find((p) => p.kind === item.kind && p.id === item.id && p.scope === item.scope);
-    if (exists) Object.assign(exists, item, { outcome: 'still_pending', checked: false });
-    else state.pending.unshift({ ...item, outcome: 'still_pending', checked: false, key: `${item.kind}:${item.scope}:${item.id}:${Date.now()}` });
+    if (exists) Object.assign(exists, item, { outcome: blocked ? 'blocked' : 'still_pending', checked: blocked });
+    else state.pending.unshift({ ...item, outcome: blocked ? 'blocked' : 'still_pending', checked: blocked, key: `${item.kind}:${item.scope}:${item.id}:${Date.now()}` });
+  }
+
+  function requestError(res) {
+    if (res.status === 409) return res.data.failure === 'STORE_BUSY' ? t().storeBusy : t().conflictKeepDraft;
+    return res.data.reason || res.data.next || res.data.error || res.data.status || 'refused';
   }
 
   async function copyText(text, key) {
@@ -696,6 +718,7 @@
       const res = await api(`/api/pending-check?${params}`);
       if (!res.ok) return;
       item.outcome = res.data.outcome || 'conflict';
+      item.expires = res.data.lesson?.expires || '';
       item.checked = true;
       await loadActiveTab();
       if (state.selectedId && state.tab === 'library') {
@@ -728,7 +751,7 @@
         body: { ...state.draftAdd, scope },
       });
       if (!res.ok) {
-        state.redactionPreview = { ...(state.redactionPreview || {}), submitError: res.data.reason || 'refused' };
+        state.redactionPreview = { ...(state.redactionPreview || {}), submitError: requestError(res) };
         render();
         return;
       }
@@ -765,12 +788,12 @@
       });
       if (res.status === 409) {
         // Keep the user's draft intact on version conflict!
-        draft.error = t().conflictKeepDraft;
+        draft.error = requestError(res);
         render();
         return;
       }
       if (!res.ok) {
-        draft.error = res.data.reason || res.data.status || 'refused';
+        draft.error = requestError(res);
         render();
         return;
       }
@@ -799,7 +822,7 @@
     return el('section', { class: 'pending-tray', 'aria-live': 'polite', 'aria-label': s.pendingTitle },
       state.pending.map((item) => {
         const cls = item.outcome === 'confirmed' ? 'pending-card outcome-confirmed'
-          : (item.outcome === 'conflict' || item.outcome === 'rejected') ? 'pending-card outcome-conflict'
+          : ['conflict', 'rejected', 'blocked', 'expired'].includes(item.outcome) ? 'pending-card outcome-conflict'
           : 'pending-card';
         return el('div', { class: cls },
           el('div', { class: 'pending-head' },
@@ -807,11 +830,13 @@
             el('span', { class: 'badge' }, item.checked ? (s.outcomes[item.outcome] || s.pendingTitle) : s.pendingTitle),
           ),
           item.impact ? el('div', { class: 'muted' }, item.impact) : null,
+          item.outcome === 'blocked' ? el('p', { class: 'muted' }, s.commandsBlocked) : null,
+          item.outcome === 'expired' ? el('p', { class: 'muted' }, s.expiredProposal, item.expires ? ltr(item.expires) : null) : null,
           el('div', { class: 'pending-cmd-row' },
             el('code', {}, item.command),
-            el('button', { type: 'button', class: 'btn btn-sm', onclick: () => copyText(item.command, item.key) },
+            el('button', { type: 'button', class: 'btn btn-sm', disabled: !item.command, onclick: () => copyText(item.command, item.key) },
               state.copyStatus === item.key ? s.copied : s.copyCmd),
-            el('button', { type: 'button', class: 'btn btn-sm btn-primary', onclick: () => checkPending(item) }, s.pendingCheck),
+            el('button', { type: 'button', class: 'btn btn-sm btn-primary', disabled: !item.command, onclick: () => checkPending(item) }, s.pendingCheck),
             el('button', { type: 'button', class: 'btn btn-sm', onclick: () => { state.pending = state.pending.filter((p) => p.key !== item.key); render(); } }, s.dismiss),
           ),
         );
@@ -1083,9 +1108,10 @@
       ) : null,
       el('div', { class: 'detail-section' },
         el('div', { class: 'kv-label' }, s.actions),
-        el('div', { class: 'action-row' },
-          lesson.status === 'proposed' ? el('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => queueTerminal('approve', `${s.approveTerm}: ${lesson.id}`, terminalCommands.approve) }, s.approveTerm) : null,
-          lesson.status === 'proposed' ? el('button', { type: 'button', class: 'btn btn-danger btn-sm', onclick: () => queueTerminal('reject', `${s.rejectTerm}: ${lesson.id}`, terminalCommands.reject) }, s.rejectTerm) : null,
+        lesson.status === 'expired' && lesson.rawStatus === 'proposed' ? el('p', { class: 'muted' }, s.expiredProposal, ' ', ltr(lesson.expires)) : null,
+        state.selectedDetail.commandsBlocked ? el('p', { class: 'muted' }, s.commandsBlocked) : el('div', { class: 'action-row' },
+          lesson.rawStatus === 'proposed' ? el('button', { type: 'button', class: 'btn btn-primary btn-sm', onclick: () => queueTerminal('approve', `${s.approveTerm}: ${lesson.id}`, terminalCommands.approve) }, s.approveTerm) : null,
+          lesson.rawStatus === 'proposed' ? el('button', { type: 'button', class: 'btn btn-danger btn-sm', onclick: () => queueTerminal('reject', `${s.rejectTerm}: ${lesson.id}`, terminalCommands.reject) }, s.rejectTerm) : null,
           lesson.status === 'approved' ? el('button', { type: 'button', class: 'btn btn-sm', onclick: () => { state.editDraft = { id: lesson.id, scope: lesson.scope, expectedRevision: lesson.revision, text: lesson.rule, error: '' }; render(); } }, s.edit) : null,
           lesson.status === 'approved' ? el('button', { type: 'button', class: 'btn btn-sm', onclick: async () => {
             try {
@@ -1126,8 +1152,9 @@
                 try {
                   const res = await api('/api/lessons/revert', {
                     method: 'POST',
-                    body: { scope: lesson.scope, id: lesson.id, expectedRevision: lesson.revision, version: item.version, from: item.id },
+                    body: { scope: lesson.scope, id: lesson.id, expectedRevision: lesson.revision, version: item.version, from: item.id, fromRevision: item.revision },
                   });
+                  if (!res.ok) { state.detailError = res.data.status || res.data.error; render(); return; }
                   if (res.ok && res.data.lesson) {
                     addPending({
                       kind: 'approve',
@@ -1298,7 +1325,9 @@
               `${s.activeAffected} ${cand.active_affected} · ${s.ruleChars} ${cand.active_chars} · ${s.bytesFreed} ${cand.disk_bytes_freed || 0}`
               + (cand.character_delta !== undefined ? ` · ${s.charDelta} ${cand.character_delta}` : ''),
             ),
+            cand.commandsBlocked ? el('p', { class: 'muted' }, s.commandsBlocked) : null,
             (cand.sources || []).map((src) => el('div', { class: 'preview-box' },
+              src.lesson_status === 'expired' && ['proposal', 'merge'].includes(cand.kind) ? el('p', {}, s.expiredProposal, ' ', ltr(src.expires)) : null,
               el('div', { class: 'badges' },
                 ltr(src.id || '-', true),
                 el('span', { class: 'badge' }, ltr(`v${src.version || 1}`)),
@@ -1308,8 +1337,11 @@
               ),
               el('div', { class: 'bidi-auto' }, src.rule || '-'),
             )),
+            cand.kind === 'merge' ? el('div', {}, s.mergeOriginals,
+              (cand.originals || []).map(src => el('p', { class: 'bidi-auto' }, src.rule)),
+              cand.incomplete_merge ? el('p', {}, s.mergeIncomplete) : null) : null,
             el('div', { class: 'action-row' },
-              cand.choices.includes('approve') && cand.terminalCommands?.approve ? el('button', {
+              !cand.incomplete_merge && cand.choices.includes('approve') && cand.terminalCommands?.approve ? el('button', {
                 type: 'button',
                 class: 'btn btn-primary btn-sm',
                 onclick: () => {
@@ -1394,7 +1426,7 @@
                       const draft = state.mergeDrafts[cand.key] || mergeState;
                       const res = await api('/api/review/merge', { method: 'POST', body: { scope: cand.scope, key: cand.key, rule: draft.text, semantic: state.reviewSemantic } });
                       if (res.status === 409) {
-                        state.mergeDrafts[cand.key] = { ...draft, error: s.conflictKeepDraft };
+                        state.mergeDrafts[cand.key] = { ...draft, error: requestError(res) };
                         render();
                         return;
                       }
@@ -1579,7 +1611,7 @@
                     scope: state.scope,
                     id: bk.id,
                     label: `${s.restoreBackupTerm}: ${bk.id}`,
-                    command: `zakera restore ${bk.id}`,
+                    command: bk.terminalCommand,
                     impact: `${bk.count ?? '?'} lessons`,
                   });
                   render();
@@ -1590,6 +1622,7 @@
         ),
         el('div', { class: 'card stack' },
           el('h3', { class: 'card-title' }, s.transferTitle),
+          el('p', { class: 'muted' }, s.transferLimits),
           el('div', {},
             el('p', { class: 'muted' }, `${s.exportNote} ${d.exportPreview.count}`),
             ltr(d.exportPreview.command, true),

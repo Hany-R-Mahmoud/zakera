@@ -503,6 +503,36 @@ test('manual, stdin and file proposals redact before naming or reporting', () =>
   } finally { rmSync(f.home, { recursive: true, force: true }); }
 });
 
+test('Arabic redaction protects synthetic contacts and passwords in proposals and search', () => {
+  const f = fixture({ semantic: { enabled: false } });
+  try {
+    const phones = ['٠١٢٣٤٥٦٧٨٩٠', '+۹۸ ۹۱۲ ۳۴۵ ۶۷۸۹', '01٢٣٤٥٦٧٨٩٠'];
+    const details = `هاتف ${phones.join('، هاتف ')}؛ كلمة المرور: "Fake Arabic words \\"quoted\\" tail"; password='Fake English tail'`;
+    const controls = 'تواريخ ٢٠٢٦-٠١-٣٠ و ۲۰۲۶-۰۲-۲۸، version ١.٢.٣ و port ٨٠٨٠';
+    const items = [
+      { project: 'shop', rule: 'Protect synthetic contact information', what_happened: details, evidence: controls },
+      { project: 'shop', rule: 'Reject malformed Arabic assignment', what_happened: 'كلمة المرور="Fake unfinished' },
+      { project: 'shop', rule: 'Reject missing Arabic assignment', what_happened: 'كلمة المرور=' },
+    ];
+    const result = f.run(['lesson', 'propose', '--stdin'], JSON.stringify({ lessons: items }));
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal((result.stdout.match(/remove_unsafe_secret/g) || []).length, 2);
+    const dir = path.join(f.lessons, 'shop');
+    const files = readdirSync(dir);
+    assert.equal(files.length, 1);
+    const saved = readFileSync(path.join(dir, files[0]), 'utf8');
+    const search = f.run(['search', 'Protect synthetic contact information', '--json']);
+    assert.equal(search.status, 0, search.stderr);
+    assert.equal(JSON.parse(search.stdout).hits.length, 1);
+    for (const output of [result.stdout + result.stderr, saved, search.stdout + search.stderr]) {
+      for (const phone of phones) assert.ok(!output.includes(phone));
+      assert.doesNotMatch(output, /Fake|quoted|tail/i);
+    }
+    assert.match(saved, /\[REDACTED\]/);
+    assert.ok(saved.includes(controls));
+  } finally { rmSync(f.home, { recursive: true, force: true }); }
+});
+
 test('reviewing lessons needs a terminal, and says so when nothing waits', () => {
   const f = fixture();
   try {
