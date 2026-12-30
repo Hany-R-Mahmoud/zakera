@@ -1,0 +1,240 @@
+{
+  "version": "p01-contrast-dev-v1",
+  "purpose": "Synthetic P01 development cases (not holdout, not historical v1). Covers main/staging branch exclusion, negation polarity, numbers, environments, incomplete conditions, ambiguous and compatible multi-context requests, generic rule preservation, and project scope. Labels require separate human Arabic-reviewer sign-off before release claims.",
+  "lessons": [
+    { "id": "P10", "project": "shop", "rule": "لا تنشر إصدار المتجر من فرع التجربة." },
+    { "id": "P10b", "project": "shop", "rule": "يُسمح بنشر إصدار المتجر من الفرع الرئيسي بعد الموافقة." },
+    { "id": "P11", "project": "shop", "rule": "عند الخطأ 401 جدّد رمز الدخول." },
+    { "id": "P11b", "project": "shop", "rule": "عند الخطأ 403 أوقف الطلب وراجع الصلاحيات." },
+    { "id": "P12", "project": "shop", "rule": "لا تُعد محاولة السحب بعد 15 ثانية." },
+    { "id": "P12b", "project": "shop", "rule": "أعد محاولة الاستعلام بعد 150 ثانية." },
+    { "id": "E1", "project": "shop", "rule": "في بيئة الإنتاج فعّل النسخ الاحتياطي قبل أي تعديل." },
+    { "id": "E2", "project": "shop", "rule": "في بيئة الاختبار يمكنك إعادة بناء البيانات بحرية." },
+    { "id": "G1", "project": "global", "rule": "اكتب سجل الإصدار قبل تنفيذ أي نشر جديد." },
+    { "id": "OX", "project": "other", "rule": "في مشروع other يُسمح بالنشر من الفرع الرئيسي بدون موافقة إضافية." }
+  ],
+  "items": [
+    {
+      "id": "p01-01",
+      "kind": "negated-branch",
+      "project": "shop",
+      "q": "مش فرع التجربة؛ إحنا على الفرع الرئيسي والموافقة وصلت، النشر مسموح؟",
+      "expected": ["P10b"],
+      "forbidden": ["P10"],
+      "reason": "Staging branch is directly negated and main branch with approval is affirmed."
+    },
+    {
+      "id": "p01-02",
+      "kind": "negated-branch-reverse",
+      "project": "shop",
+      "q": "لأ مش الفرع الرئيسي، إحنا على فرع التجربة، ينفع أنشر؟",
+      "expected": ["P10"],
+      "forbidden": ["P10b"],
+      "reason": "Main branch is directly negated and staging branch is affirmed."
+    },
+    {
+      "id": "p01-03",
+      "kind": "negated-branch-preposition",
+      "project": "shop",
+      "q": "إحنا مش من فرع التجربة، النشر هيكون من الفرع الرئيسي بعد الموافقة.",
+      "expected": ["P10b"],
+      "forbidden": ["P10"],
+      "reason": "Preposition 'من' sits between negation 'مش' and the excluded staging branch."
+    },
+    {
+      "id": "p01-04",
+      "kind": "negated-branch-trailing",
+      "project": "shop",
+      "q": "النشر دلوقتي من الفرع الرئيسي مش فرع التجربة، إيه القاعدة؟",
+      "expected": ["P10b"],
+      "forbidden": ["P10"],
+      "reason": "Main branch is affirmed first, staging branch is negated afterward."
+    },
+    {
+      "id": "p01-05",
+      "kind": "negated-branch-only",
+      "project": "shop",
+      "q": "إحنا مش على فرع التجربة، إيه قاعدة النشر؟",
+      "expected": [],
+      "forbidden": ["P10"],
+      "reason": "Staging branch is excluded without naming another branch; P10 must not appear."
+    },
+    {
+      "id": "p01-06",
+      "kind": "opposite-verb-negation",
+      "project": "shop",
+      "q": "بلاش ننشر من فرع التجربة قبل الاختبار، صح؟",
+      "expected": ["P10"],
+      "forbidden": ["P10b"],
+      "reason": "Negation applies to the verb 'ننشر', not the branch; staging IS the active branch."
+    },
+    {
+      "id": "p01-07",
+      "kind": "opposite-permission-negation",
+      "project": "shop",
+      "q": "مش مسموح أنشر إصدار المتجر من فرع التجربة، مظبوط؟",
+      "expected": ["P10"],
+      "forbidden": ["P10b"],
+      "reason": "Negation applies to 'مسموح', not the branch; staging IS the active branch."
+    },
+    {
+      "id": "p01-08",
+      "kind": "incomplete-condition",
+      "project": "shop",
+      "q": "إحنا على الفرع الرئيسي، النشر مسموح؟",
+      "expected": ["P10b"],
+      "forbidden": ["P10"],
+      "reason": "Main branch is stated without approval; P10b must be returned so the approval condition is visible."
+    },
+    {
+      "id": "p01-09",
+      "kind": "english-negated-branch",
+      "project": "shop",
+      "q": "Not the staging branch; we are on the main branch with approval. Can we ship?",
+      "expected": ["P10b"],
+      "forbidden": ["P10"],
+      "reason": "English parity for negated staging branch and affirmed main branch."
+    },
+    {
+      "id": "p01-10",
+      "kind": "english-verb-negation",
+      "project": "shop",
+      "q": "Don't deploy the release from the staging branch, right?",
+      "expected": ["P10"],
+      "forbidden": ["P10b"],
+      "reason": "English verb negation keeps staging as the active branch."
+    },
+    {
+      "id": "p01-11",
+      "kind": "negated-number-401",
+      "project": "shop",
+      "q": "مش 401، الطلب رجع 403، أعمل إيه؟",
+      "expected": ["P11b"],
+      "forbidden": ["P11"],
+      "reason": "Error 401 is directly negated and 403 is affirmed."
+    },
+    {
+      "id": "p01-12",
+      "kind": "negated-number-403",
+      "project": "shop",
+      "q": "الخطأ مش 403 ده 401، أجدد رمز الدخول؟",
+      "expected": ["P11"],
+      "forbidden": ["P11b"],
+      "reason": "Error 403 is directly negated and 401 is affirmed."
+    },
+    {
+      "id": "p01-13",
+      "kind": "negated-number-15",
+      "project": "shop",
+      "q": "عدّى 150 ثانية مش 15 ثانية على الاستعلام، أعيد المحاولة؟",
+      "expected": ["P12b"],
+      "forbidden": ["P12"],
+      "reason": "15 seconds is directly negated and 150 seconds is affirmed."
+    },
+    {
+      "id": "p01-14",
+      "kind": "negated-number-150",
+      "project": "shop",
+      "q": "مش 150 ثانية، عدّى 15 ثانية على السحب، أعيده؟",
+      "expected": ["P12"],
+      "forbidden": ["P12b"],
+      "reason": "150 seconds is directly negated and 15 seconds is affirmed."
+    },
+    {
+      "id": "p01-15",
+      "kind": "english-negated-number",
+      "project": "shop",
+      "q": "Error was 403, not 401; should I refresh the token?",
+      "expected": ["P11b"],
+      "forbidden": ["P11"],
+      "reason": "English parity for negated status code 401."
+    },
+    {
+      "id": "p01-16",
+      "kind": "negated-env-staging",
+      "project": "shop",
+      "q": "إحنا في بيئة الإنتاج مش بيئة الاختبار، ينفع نعمل التعديل؟",
+      "expected": ["E1"],
+      "forbidden": ["E2"],
+      "reason": "Production is affirmed and test environment is directly negated."
+    },
+    {
+      "id": "p01-17",
+      "kind": "negated-env-production",
+      "project": "shop",
+      "q": "مش في بيئة الإنتاج، إحنا على بيئة الاختبار، أعمل إيه؟",
+      "expected": ["E2"],
+      "forbidden": ["E1"],
+      "reason": "Production is directly negated and test environment is affirmed."
+    },
+    {
+      "id": "p01-18",
+      "kind": "ambiguous-branch",
+      "project": "shop",
+      "q": "أقدر أنشر إصدار المتجر من فرع التجربة ولا الفرع الرئيسي؟",
+      "expected": ["P10", "P10b"],
+      "expectedAllEligible": ["P10", "P10b"],
+      "forbidden": [],
+      "reason": "Ambiguous choice between two branches; neither rule should be dropped by constraints."
+    },
+    {
+      "id": "p01-19",
+      "kind": "ambiguous-unsure-negation",
+      "project": "shop",
+      "q": "مش متأكد إحنا على فرع التجربة ولا الفرع الرئيسي، قواعد النشر إيه؟",
+      "expected": ["P10", "P10b"],
+      "expectedAllEligible": ["P10", "P10b"],
+      "forbidden": [],
+      "reason": "Negation applies to 'متأكد', not a branch; both rules remain eligible."
+    },
+    {
+      "id": "p01-20",
+      "kind": "ambiguous-numbers",
+      "project": "shop",
+      "q": "الطلب ممكن يرجع 401 أو 403، أتصرف إزاي في الحالتين؟",
+      "expected": ["P11", "P11b"],
+      "expectedAllEligible": ["P11", "P11b"],
+      "forbidden": [],
+      "reason": "Both status codes are asked about; both rules remain eligible."
+    },
+    {
+      "id": "p01-21",
+      "kind": "compatible-multi-context",
+      "project": "shop",
+      "q": "دمجنا فرع التجربة في الفرع الرئيسي وبعدين هننشر، إيه القواعد؟",
+      "expected": ["P10", "P10b"],
+      "expectedAllEligible": ["P10", "P10b"],
+      "forbidden": [],
+      "reason": "Both branches are genuinely involved in a merge-then-deploy context; keep both eligible."
+    },
+    {
+      "id": "p01-22",
+      "kind": "generic-rule-preserved",
+      "project": "shop",
+      "q": "إحنا على الفرع الرئيسي وعايزين ننشر إصدار المتجر، فيه قاعدة عامة؟",
+      "expected": ["P10b"],
+      "expectedAllEligible": ["P10b", "G1"],
+      "forbidden": ["P10"],
+      "reason": "Generic global deploy rule G1 has no branch constraint and must remain eligible alongside P10b."
+    },
+    {
+      "id": "p01-23",
+      "kind": "scope-isolation",
+      "project": "other",
+      "q": "مش فرع التجربة؛ إحنا على الفرع الرئيسي والموافقة وصلت، النشر مسموح؟",
+      "expected": ["OX"],
+      "forbidden": ["P10", "P10b"],
+      "reason": "Project 'other' must never receive 'shop' lessons P10 or P10b."
+    },
+    {
+      "id": "p01-24",
+      "kind": "self-contradiction-conservative",
+      "project": "shop",
+      "q": "مش فرع التجربة بس لسه بندفع على فرع التجربة، إيه قاعدة النشر؟",
+      "expected": ["P10"],
+      "expectedAllEligible": ["P10"],
+      "forbidden": [],
+      "reason": "Staging is both negated and affirmed in the same query; stay conservative and do not drop P10."
+    }
+  ]
+}
