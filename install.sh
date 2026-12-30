@@ -7,6 +7,7 @@
 #   --yes                  do not ask (this also accepts the Gemma Terms of Use for the model)
 #   --model <file.gguf>    use a model file you already have (its SHA-256 is checked)
 #   --no-connect           leave the agents' settings alone
+#   --skills               add optional memory skills to detected Claude Code and Codex hosts
 #   --no-service           do not start the engine at login (start engine/start.sh yourself)
 #   --no-engine            word search only: no model, no engine
 #
@@ -60,6 +61,7 @@ options() {
       --yes) yes=1 ;;
       --model) [ -z "$model_from" ] || die "Duplicate --model"; case "${2:-}" in ""|--*) die "--model needs a file" ;; esac; model_from="$2"; shift ;;
       --no-connect) connect=0 ;;
+      --skills) skills=1 ;;
       --no-service) service=0 ;;
       --no-engine) engine=0; service=0 ;;
       *) echo "unknown option: $1" >&2; exit 64 ;;
@@ -70,11 +72,11 @@ options() {
 }
 
 main() {
-  yes=0; model_from=""; connect=1; service=1; engine=1
+  yes=0; model_from=""; connect=1; service=1; engine=1; skills=0
   help=0; dry=0
   options "$@"
   if [ "$help" = 1 ]; then
-    say "Usage: sh install.sh [--yes] [--dry-run] [--no-connect] [--no-service] [--no-engine | --model FILE]"
+    say "Usage: sh install.sh [--yes] [--dry-run] [--no-connect] [--skills] [--no-service] [--no-engine | --model FILE]"
     say "--yes accepts Gemma terms for downloads. --no-engine installs word search only."
     return
   fi
@@ -159,6 +161,10 @@ main() {
   fi
   say ""
   if [ -n "$node_bin" ]; then ZAKERA_HOME="$home" "$node_bin" "$here/lib/install-paths.cjs"; fi
+  if [ "$skills" = 1 ] || [ -f "$home/state/skills.json" ]; then
+    say "  - manage optional memory skills (undo: zakera disconnect --skills)"
+    if [ -n "$node_bin" ]; then ZAKERA_HOME="$home" "$node_bin" "$here/lib/skills.cjs" "$skills" --dry-run; fi
+  fi
   if [ "$dry" = 1 ]; then return; fi
   if [ "$yes" = 0 ]; then ask "Continue$terms? [y/N]" || { say "Nothing was changed. (Without a terminal, add --yes.)"; exit 1; }; fi
 
@@ -264,6 +270,9 @@ EOF
 
   # 5. The agents, then a check of the whole thing.
   if [ "$connect" = 1 ]; then step "Agents"; "$home/bin/zakera" connect --yes || true; fi
+  if [ "$skills" = 1 ] || [ -f "$home/state/skills.json" ]; then
+    ZAKERA_HOME="$home" "$node_bin" "$home/app/lib/skills.cjs" "$skills" --yes
+  fi
   step "Check"
   healthy=1; "$home/bin/zakera" doctor || healthy=0
   say ""

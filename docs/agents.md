@@ -78,6 +78,34 @@ do not count. Records expire after seven days and are cleaned on new sessions or
 Compaction resets tracking only when the host sends a fresh startup. Earlier context already sent to a
 provider cannot be withdrawn. Reconnect OpenCode and Kilo after upgrading to refresh their plugins.
 
+## Optional memory skills
+
+| Host | Personal skills folder | Explicit invocation |
+| --- | --- | --- |
+| Claude Code | `~/.claude/skills` or `$CLAUDE_CONFIG_DIR/skills` | `/zakera-remember` |
+| Codex | `~/.agents/skills` | `$zakera-remember` or choose from `/skills` |
+| Other agents | Use the CLI | See the commands below |
+
+See the [Claude Code skill guide](https://code.claude.com/docs/en/skills) and the [Codex skill guide](https://developers.openai.com/codex/skills/).
+
+| Skill | What you can say | CLI equivalent |
+| --- | --- | --- |
+| `zakera-remember` | افتكر إننا بنستخدم مدير الحزم ده هنا | `zakera remember "Use pnpm in this project"` |
+| `zakera-recall` | What did we decide about deploys? | `zakera recall "deploy"` |
+| `zakera-memory` | اعرض الدروس المعتمدة في هذا المشروع | `zakera list` or `zakera show ID` |
+| `zakera-forget` | انسَ قاعدة النشر | `zakera show ID`, then `zakera forget ID` in a terminal |
+| `zakera-memory-review` | Show me the pending decisions | `zakera review --due` |
+| `zakera-memory-clean` | ورّيني إيه المكرر في الذاكرة | `zakera clean --dry-run` |
+
+“Here” means the current project. “In all my projects” requests shared memory and maps to `--global`.
+If the scope is unclear, the skill asks. Confirm the exact scope and ID before forgetting a lesson.
+You can cancel at the terminal prompt. Pending proposals need human approval before they become active.
+
+Run `zakera connect --skills --dry-run` to preview changes to detected hosts. Use `zakera connect --skills`
+to install, or name hosts explicitly. Zakera tracks installed files in `state/skills.json`. A matching
+fingerprint allows updates and removal. Existing same-name folders and edits to installed skills stay in
+place. Skill removal is available through `zakera disconnect --skills` and uninstall.
+
 ## claude
 
 Claude Code. Add to `~/.claude/settings.json` (merge with the `hooks` you already have):

@@ -128,6 +128,32 @@ test('a duplicate merge can retain the wording and cannot cross scopes', t => {
   assert.equal(run('clean').counts.superseded,2);
 });
 
+test('skills pass Arabic rules as data, recall in English and keep forgetting human-only', t => {
+  const { confirm } = fixture(t);
+  function skill(intent,input,code=0) {
+    const result = spawnSync(process.execPath,[path.join(__dirname,'../bin/zakera.cjs'),'skill',intent],{
+      input:JSON.stringify(input), encoding:'utf8',
+    });
+    assert.equal(result.status,code,result.stderr + result.stdout);
+    return JSON.parse(result.stdout);
+  }
+  const scope = 'global';
+  const rule = 'استخدم pnpm بدل npm في كل مشاريعي';
+  const proposal = skill('remember',{scope,text:rule});
+  assert.equal(proposal.lesson_status,'proposed');
+  assert.equal(skill('recall',{scope,text:'Which pnpm package manager?'}).lessons.length,0);
+  assert.equal(skill('memory-review',{scope}).candidates[0].sources[0].id,proposal.id);
+  assert.equal(manage.execute(['review','--global']).status,'success');
+  assert.equal(skill('recall',{scope,text:'Which pnpm package manager?'}).lessons[0].rule,rule);
+  assert.equal(skill('forget',{scope,id:proposal.id}).lesson_status,'approved');
+  assert.equal(skill('forget',{scope,id:proposal.id,confirm:true},2).status,'refused');
+  confirm.mock.mockImplementationOnce(() => false);
+  assert.equal(manage.execute(['forget',proposal.id,'--global']).status,'cancelled');
+  assert.equal(skill('remember',{scope,text:'--approve'},2).status,'refused');
+  assert.equal(skill('memory-clean',{scope}).status,'success');
+  assert.equal(skill('memory',{scope,id:proposal.id}).lesson_status,'approved');
+});
+
 test('CLI aliases agree and JSON never answers a confirmation', t => {
   fixture(t);
   function cli(code, ...args) {

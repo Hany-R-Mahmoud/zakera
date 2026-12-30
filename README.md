@@ -281,6 +281,21 @@ requires a fresh preview. The proposed character change estimates active rule te
 so no disk space is reclaimed. To propose an earlier rule when two originals share a version, use
 `zakera lesson revert CURRENT_ID --version 1 --from SOURCE_ID` in the same scope.
 
+### Optional memory skills
+
+Preview and install skills separately from hooks. The installer also accepts `--skills` to opt in.
+
+```sh
+zakera connect --skills claude codex --dry-run
+zakera connect --skills claude codex
+zakera disconnect --skills claude codex
+```
+
+The six skill names start with `zakera-`. In Claude Code, invoke them with `/`, for example
+`/zakera-recall`. In Codex, mention them with `$`, for example `$zakera-recall`. The skills use
+the same terminal commands as manual memory management. Approval and forgetting still require a
+person in a terminal. See the [host paths, scope examples and CLI commands](docs/agents.md#optional-memory-skills).
+
 ### Transfer and recovery
 
 Use `zakera export ./rules --project shop` with a new directory. Each Markdown file carries the redacted rule, kind, ID and version information. Rejected and trashed lessons, evidence, settings and logs stay behind. Check the rules for private details before sharing. Run `zakera import ./rules --project shop` to preview counts and confirm. Use a flat directory of exported Markdown files. Links are refused. Imported rules become independent proposals with origin information. Duplicate rules are skipped and approval flags from files are ignored.

@@ -20,6 +20,51 @@ function fixture(t) {
   return { home, bin, data, env, run, cli, install: () => run('install.sh', '--yes', '--no-connect', '--no-engine') };
 }
 
+test('optional skills survive upgrades safely and uninstall preserves edits and personal files', t => {
+  const f = fixture(t);
+  const ok = result => assert.equal(result.status,0,result.stdout + result.stderr);
+  const personal = path.join(f.home,'.claude/skills/zakera-memory/SKILL.md');
+  const edited = path.join(f.home,'.claude/skills/zakera-remember/SKILL.md');
+  const owned = path.join(f.home,'.agents/skills/zakera-recall/SKILL.md');
+  const settings = path.join(f.home,'.claude/settings.json');
+  fs.mkdirSync(path.dirname(personal),{recursive:true});
+  fs.mkdirSync(path.join(f.home,'.codex'));
+  fs.writeFileSync(personal,'Personal instructions');
+  fs.writeFileSync(settings,'{}');
+  ok(f.install());
+  ok(f.cli(['connect','claude','--yes']));
+  const registry = path.join(f.data,'state/connections.json');
+  const hooks = fs.readFileSync(registry,'utf8');
+  const preview = f.cli(['connect','--skills','--dry-run']);
+  ok(preview);
+  assert.match(preview.stdout,/keep personal/);
+  assert.equal(fs.existsSync(owned),false);
+  ok(f.run('install.sh','--yes','--no-engine','--no-connect','--skills'));
+  assert.match(fs.readFileSync(owned,'utf8'),/name: zakera-recall/);
+  const skillRegistry = path.join(f.data,'state/skills.json');
+  const original = fs.readFileSync(skillRegistry,'utf8');
+  assert.equal(JSON.parse(original).length,11);
+  ok(f.cli(['connect','--skills','--yes']));
+  assert.equal(fs.readFileSync(skillRegistry,'utf8'),original);
+  fs.appendFileSync(edited,'\nMy changes');
+  const rows = JSON.parse(original);
+  const old = rows.find(row=>row.file===owned);
+  const previous = fs.readFileSync(owned,'utf8') + '\nOld release';
+  fs.writeFileSync(owned,previous);
+  old.sha256 = require('node:crypto').createHash('sha256').update(previous).digest('hex');
+  fs.writeFileSync(skillRegistry,JSON.stringify(rows));
+  assert.match(f.install().stdout,/keep edited/);
+  assert.doesNotMatch(fs.readFileSync(owned,'utf8'),/Old release/);
+  assert.equal(fs.readFileSync(registry,'utf8'),hooks);
+  ok(f.cli(['disconnect','--skills','codex','--yes']));
+  assert.equal(fs.existsSync(owned),false);
+  ok(f.cli(['connect','--skills','codex','--yes']));
+  ok(f.run('uninstall.sh','--yes'));
+  assert.equal(fs.existsSync(owned),false);
+  assert.match(fs.readFileSync(edited,'utf8'),/My changes/);
+  assert.equal(fs.readFileSync(personal,'utf8'),'Personal instructions');
+});
+
 test('shared or linked installation folders stay untouched', (t) => {
   const f = fixture(t);
   fs.mkdirSync(path.join(f.data, 'app'), { recursive: true });

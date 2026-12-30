@@ -22,6 +22,8 @@ Management
   export|import <directory>        transfer one scope as proposals
   backup | restore <backup-id>     save or restore all local lessons
   connect [agent ...]              add zakera to the agents found on this machine (asks first)
+  connect|disconnect --skills [claude codex] [--dry-run]   manage only optional memory skills
+  skill <intent>                   read a skill request as JSON on stdin
   uninstall [--dry-run] [--yes] [--purge]   remove locally, keep data unless purge is confirmed
   disconnect [agent ...]           take it out again
 
@@ -89,6 +91,7 @@ function main(argv) {
     case 'exam': return require('../lib/exam.cjs').main(rest);
     case 'status': return status();
     case 'doctor': return doctor();
+    case 'skill': return require('../lib/skills.cjs').request(rest);
     case 'connect': return require('../lib/connect.cjs').main('add', rest);
     case 'uninstall': return require('../lib/uninstall.cjs').main(rest);
     case 'disconnect': return require('../lib/connect.cjs').main('remove', rest);
