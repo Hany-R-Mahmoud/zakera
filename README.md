@@ -54,6 +54,12 @@ pending. [Candidate results and open checks](sprints/remediation/p04-acceptance.
 
 ## Get started
 
+For a first trial, the examples below use **word search only** and leave agent
+settings alone. Have Node.js 22.5+ and Git installed first. No model is downloaded
+and no engine service is installed by these commands. If the installer prints an
+`export PATH=...` instruction, run it before continuing. Use a fresh installation
+folder, not an existing memory store; see the warning below before trying both versions.
+
 ### Published v0.1.1 (stable snapshot)
 
 This is the published snapshot, not the current development candidate. The snapshot
@@ -64,44 +70,68 @@ Use the commands supported by this exact release:
 git clone --branch v0.1.1 https://github.com/Hany-R-Mahmoud/zakera.git zakera-stable
 cd zakera-stable
 git rev-parse HEAD   # db22672ba7f352cfc305e18b703c3a68c9c29bc1 (published tag)
-sh install.sh
+sh install.sh --yes --no-engine --no-connect
 zakera version
+mkdir ../zakera-stable-example
+git -C ../zakera-stable-example init
+cd ../zakera-stable-example
 zakera lesson add "Make retried writes idempotent with a request key"
 zakera lesson review
+zakera search "idempotent"
 zakera search "العميل اتخصم منه مرتين لما عدنا المحاولة"
-zakera lesson list
-sh uninstall.sh      # keeps lessons, settings and backups
+zakera lesson list --status approved
+sh ../zakera-stable/install.sh --yes --no-engine --no-connect  # reinstall, keep lessons
+sh ../zakera-stable/uninstall.sh      # keeps lessons, settings and backups
 ```
 
 ### Development candidate (main or an explicitly reviewed commit)
 
 This checkout includes newer commands; it has not replaced the published release.
-For reproducibility, record `git rev-parse HEAD` before installing or updating.
+For reproducibility, check `zakera version --build` after installing or updating.
 
 ```sh
 git clone https://github.com/Hany-R-Mahmoud/zakera.git zakera-candidate
 cd zakera-candidate
 git rev-parse HEAD
-sh install.sh --dry-run
-sh install.sh
+sh install.sh --dry-run --no-engine --no-connect
+sh install.sh --yes --no-engine --no-connect
 zakera version
+zakera version --build
+mkdir ../zakera-candidate-example
+git -C ../zakera-candidate-example init
+cd ../zakera-candidate-example
 zakera remember "Make retried writes idempotent with a request key"
 zakera review
+zakera recall "idempotent"
 zakera recall "العميل اتخصم منه مرتين لما عدنا المحاولة"
 zakera list
-zakera ui
+sh ../zakera-candidate/install.sh --yes --no-engine --no-connect  # reinstall, keep lessons
+zakera ui             # optional foreground UI; stop with Ctrl-C before continuing
 zakera uninstall --dry-run
+zakera uninstall      # review the paths, then type yes; keeps lessons
 ```
 
-Run lesson commands inside a test project. Updating uses the installer from the
+The English query should find the approved rule. The Arabic query can return no
+match in word-only mode; it does not prove cross-language retrieval. For search by
+meaning, follow [Install](#install) to set up the engine and model, then explicitly
+set `semantic.enabled` to `true` in your installation's `config.json`: rerunning
+the installer without `--no-engine` preserves the earlier `false` setting.
+Review requires a terminal and your typed approval. The stable `lesson list`
+defaults to proposals, so the example selects approved lessons explicitly.
+
+The examples create separate test projects outside the program checkout. Updating uses the installer from the
 release or candidate checkout you intend to install, not both in succession.
 Back up the lessons first and preserve the correct version's uninstall instructions.
 The two installers share the default local install location; do not mix snapshots
 or test against an existing real memory store without a reviewed backup.
 
 Use `zakera uninstall` on the candidate to remove the program and preserve lessons.
-The candidate version string can match the published release; the checkout SHA is
-the exact source identity. [Manage memory](#manage-memory) · [Removal](#uninstall) ·
+The candidate version string can match the published release. `zakera version --build`
+prints JSON with `version`, `commit` and `dirty` (`clean`, `dirty`, or `unknown`).
+An installed copy records the source state at install time; release archives report
+the commit and an unknown dirty state. Missing Git or metadata reports unknown; a
+dirty checkout has changes beyond the commit and cannot be reproduced from its SHA alone.
+Plain `zakera version` remains the version number. [Manage memory](#manage-memory) · [Removal](#uninstall) ·
 [Privacy](#privacy-and-limits) · [Validation results](sprints/results/10-readiness.md) · [Contributing](CONTRIBUTING.md) · [Security](https://github.com/Hany-R-Mahmoud/zakera/security/policy)
 
 The installer targets macOS and Linux. Windows verification is pending.
@@ -223,6 +253,10 @@ If the original changes during review, check it and propose the correction again
 `zakera integrity` previews legacy records without writing or exposing the rule text: IDs, scope, status, revision and hash only. Existing pre-ledger approved files remain compatible but are labelled legacy_unverified in the preview; do not interpret that as verified integrity. Only after inspecting and agreeing with the owner, use `zakera integrity --baseline` in a terminal and explicitly confirm each record. This is not an install or hook migration. The current ledger uses schema 2; the unreleased experimental schema 1 lacks reliable lifecycle authority and fails closed. Preserve it and inspect recovery manually, rather than deleting or automatically converting it.
 
 New approvals record a fingerprint of the emitted rule, explicit event context and error signature, scope and replacement identity; adding unrelated notes does not alter the approval fingerprint. Changed enrolled content returns to proposed (automatic recall excludes it); a forgotten or archived rule, retired ID, expired approval with a removed/extended deadline, or predecessor suppressed by a recorded replacement cannot silently return from an old ordinary lesson backup. Restored authority changes require explicit re-review; stricter deadlines remain effective. Re-review changed content deliberately; if a replacement edge or scope changed, create a fresh proposal against the current history rather than attempting to inherit authority. The ledger is a consistency mechanism, not an access-control boundary against programs with the same filesystem permissions. Deleting or replacing the entire store and ledger can defeat it.
+
+Approvals, explicit baselines and lifecycle writes now also record an optional schema-2 `location_hash`: a SHA-256 digest of scope and store-relative filename, never the absolute path or plaintext filename. The original binding survives later lifecycle changes and permanent retirement. Changing both the ID and text **in place** is reported as `identity_changed`, not accepted as legacy; its raw replacement links cannot suppress other lessons. Review, baseline and archive/restore cannot grant this changed identity authority. `zakera integrity` reports affected IDs and recovery guidance without printing their rules. Restore the original ID and reviewed contents from a trusted copy. For a fresh proposal instead, first move the suspect file **outside the lesson store** and keep it for inspection, then use `zakera remember` and review normally. Identical wording while the suspect file remains in the store is treated as a duplicate, not a fresh proposal. Merely renaming it inside the store is not recovery. Keep the ledger and its bindings; do not delete entries or bypass protections to remove the warning. Proposal allocation skips filenames already bound to another identity, including missing or retired files.
+
+There is no automatic or bulk enrollment. Existing unbound schema-2 entries and genuine pre-ledger files remain compatible; an explicit approval/baseline or lifecycle write adds a binding to the record it touches. Unbound records cannot detect an in-place ID change retroactively. A rename retaining the ID still uses the existing ID/content checks, but does not move its original filename binding. Renaming a file and changing its ID (including a later ID change at the new filename) can look like an unrelated legacy file and is **not** covered. Keep enrolled filenames stable. The digest avoids storing filenames verbatim, but is not encryption or a guarantee against guessing filenames; keep the ledger private. Older readers do not enforce these optional bindings.
 
 Backup files preserve lessons but not a replacement of the current integrity ledger. Keep the private ledger together with the store in a separate off-disk recovery copy if desired; check its age, integrity, and compatibility before restoration. Never publish the ledger, real lessons or raw agent contexts. Previously delivered host context cannot be retracted.
 

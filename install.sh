@@ -190,6 +190,7 @@ main() {
   staging="$(mktemp -d "$home/.app.XXXXXXXX")"
   # Runtime and local documentation only; benchmark tools and their private reference data stay in the repo.
   cp -R "$here/bin" "$here/lib" "$here/integrations" "$here/ui" "$here/package.json" "$here/uninstall.sh" "$here/README.md" "$here/LICENSE" "$here/CONTRIBUTING.md" "$staging/"
+  "$node_bin" "$here/bin/zakera.cjs" version --build > "$staging/lib/build-info.json"
   mkdir -p "$staging/exam" "$staging/docs/images"
   cp -R "$here/exam/lessons" "$here/exam/exam.json" "$here/exam/holdout.json" "$staging/exam/"
   cp "$here/docs/agents.md" "$here/docs/ui.md" "$staging/docs/"

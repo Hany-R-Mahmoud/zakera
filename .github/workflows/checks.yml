@@ -44,6 +44,7 @@ jobs:
           stage="$(mktemp -d)"
           trap 'rm -rf "$stage"' EXIT
           git archive --format=tar HEAD LICENSE README.md CONTRIBUTING.md package.json bin docs/agents.md docs/ui.md 'docs/images/*.svg' engine/start.sh exam/exam.json exam/holdout.json exam/lessons integrations lib ui install.sh uninstall.sh | tar -xf - -C "$stage"
+          node -e 'const b = JSON.parse(require("node:child_process").execFileSync(process.execPath, [process.argv[1], "version", "--build"])); if (b.commit !== process.argv[2] || b.dirty !== "unknown") process.exit(1)' "$stage/bin/zakera.cjs" "$(git rev-parse HEAD)"
           node "$stage/lib/install-paths.cjs" package-docs
           tar -czf zakera.tar.gz -C "$stage" .
           sha256sum zakera.tar.gz | cut -d ' ' -f 1 > zakera.tar.gz.sha256

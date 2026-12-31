@@ -248,6 +248,34 @@ test('review, reject edit, pin, archive, trash and purge stay scoped', t => {
   assert.equal(manage.execute(['show', other.id, '--project', 'other']).lesson_status, 'approved');
 });
 
+test('remember after purge allocates a fresh identity without reviving stale approved files', t => {
+  const { run } = fixture(t);
+  const integrity = require('../lib/integrity.cjs');
+  const rule = 'Keep a receipt for every synthetic refund.';
+  const first = run('remember', rule, '--approve');
+  assert.equal(first.lesson_status, 'approved');
+  const original = lib.readLessons().find(l => l.meta.id === first.id);
+  const stale = fs.readFileSync(original.file, 'utf8');
+  assert.equal(run('forget', first.id).lesson_status, 'deleted');
+  assert.equal(run('lesson', 'purge', first.id).status, 'success');
+  assert.equal(fs.existsSync(original.file), false);
+  const ledger = integrity.load();
+  assert.equal(ledger.records[integrity.key('shop', first.id)].retired, true);
+  const fresh = run('remember', rule);
+  assert.equal(fresh.status, 'pending');
+  assert.notEqual(fresh.id, first.id);
+  assert.deepEqual(integrity.load(), ledger);
+  assert.equal(run('remember', rule).id, fresh.id);
+  assert.equal(run('review').status, 'success');
+  assert.equal(run('show', fresh.id).lesson_status, 'approved');
+  assert.equal(run('remember', rule, '--approve').id, fresh.id);
+  fs.writeFileSync(original.file, stale);
+  assert.equal(lib.readLessons().find(l => l.meta.id === first.id).meta.integrity, 'retired');
+  assert.deepEqual(run('list').lessons.map(l => l.id), [fresh.id]);
+  assert.deepEqual(run('recall', 'synthetic refund').lessons.map(l => l.id), [fresh.id]);
+  assert.equal(integrity.load().records[integrity.key('shop', first.id)].retired, true);
+});
+
 test('revert proposes a new version, stale confirmation fails and purge never revives the old rule', t => {
   const { run, answer } = fixture(t);
   const first = run('remember','Store money in cents', '--approve');
@@ -742,6 +770,380 @@ test('R04 Arabic portable export excludes evidence, secrets and lifecycle author
   assert.equal(manage.execute(['list','--project',project]).lessons.length,0);
   assert.equal(manage.execute(['review','--project',project]).status,'success');
   assert.equal(manage.execute(['list','--project',project]).lessons.length,1);
+});
+
+test('F01: a failed replacement publication stays suppressed until an explicit fresh review retries it', async t => {
+  for (const merging of [false,true]) await t.test(merging ? 'merge' : 'replacement', t => {
+    const {run,answer} = fixture(t);
+    const integrity = require('../lib/integrity.cjs');
+    const a = run('remember','Keep synthetic recovery logs for 30 days','--approve');
+    const other = merging && run('remember','Keep synthetic recovery logs for 90 days','--approve');
+    const b = merging
+      ? run('review','--candidate',run('clean').candidates.find(c=>c.kind==='conflict').key,'--merge','Keep synthetic recovery logs for 60 days')
+      : run('edit',a.id,'Keep synthetic recovery logs for 60 days');
+    const find = id => lib.readLessons().find(l => l.meta.id === id);
+    const file = find(b.id).file;
+    const before = fs.readFileSync(file);
+    const rename = fs.renameSync;
+    const fault = t.mock.method(fs,'renameSync',(from,to) => {
+      if (to === file) throw Object.assign(Error('private disk detail'),{code:'ENOSPC'});
+      return rename(from,to);
+    });
+    assert.equal(run('review').status,'refused');
+    fault.mock.restore();
+    assert.deepEqual(fs.readFileSync(file),before);
+    assert.equal(find(a.id).meta.status,'superseded');
+    assert.equal(find(a.id).meta.superseded_by,b.id);
+    assert.equal(find(b.id).meta.status,'proposed');
+    const ledger = integrity.load();
+    assert.equal(ledger.records[integrity.key('shop',b.id)].approval_revision,find(b.id).revision);
+    const duplicate = run('remember','Keep synthetic recovery logs for 60 days');
+    assert.equal(duplicate.status,'pending');
+    assert.equal(duplicate.id,b.id);
+    assert.deepEqual(fs.readFileSync(file),before);
+    assert.deepEqual(integrity.load(),ledger);
+    assert.deepEqual(run('list').lessons,[]);
+    assert.deepEqual(run('recall','synthetic recovery logs').lessons,[]);
+    assert.equal(run('review','--json').lessons[0].id,b.id);
+    answer.mock.mockImplementationOnce(() => '');
+    assert.equal(run('review').status,'pending');
+    assert.deepEqual(run('list').lessons,[]);
+    const original = find(a.id);
+    const originalBytes = fs.readFileSync(original.file);
+    fs.unlinkSync(original.file);
+    let incompletePrompt;
+    answer.mock.mockImplementationOnce(question => {
+      incompletePrompt = question;
+      fs.writeFileSync(original.file, originalBytes);
+      return 'yes';
+    });
+    assert.equal(run('review').status,'conflict');
+    assert.doesNotMatch(incompletePrompt,/Keep synthetic recovery logs for 30 days/);
+    assert.deepEqual(integrity.load(),ledger);
+    assert.deepEqual(fs.readFileSync(file),before);
+    let retryPrompt;
+    answer.mock.mockImplementationOnce(question => {
+      retryPrompt = question;
+      return 'yes';
+    });
+    const retried = run('review');
+    if (merging) {
+      assert.match(retryPrompt,/Keep synthetic recovery logs for 30 days/);
+      assert.match(retryPrompt,/Keep synthetic recovery logs for 90 days/);
+      assert.match(retryPrompt,/Active rules affected: 2/);
+      assert.doesNotMatch(retryPrompt,/Cannot approve/);
+    }
+    assert.equal(retried.status,'success');
+    assert.equal(find(b.id).meta.status,'approved');
+    assert.equal(find(a.id).meta.status,'superseded');
+    if (merging) assert.equal(find(other.id).meta.status,'superseded');
+    assert.deepEqual(run('list').lessons.map(l => l.id),[b.id]);
+    assert.deepEqual(run('recall','synthetic recovery logs').lessons.map(l => l.id),[b.id]);
+    assert.ok(fs.readdirSync(path.dirname(file)).every(name => name.endsWith('.md')));
+    if (merging) {
+      // An enrolled merge edited after publication still supports ordinary rereview.
+      fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('60 days','45 days'));
+      answer.mock.mockImplementationOnce(question => { retryPrompt = question; return 'yes'; });
+      assert.equal(run('review').status,'success');
+      assert.match(retryPrompt,/Keep synthetic recovery logs for 30 days/);
+      assert.match(retryPrompt,/Keep synthetic recovery logs for 90 days/);
+      assert.doesNotMatch(retryPrompt,/Cannot approve/);
+    }
+  });
+});
+
+test('F01: interrupted merge preview fails closed and confirmation revalidates originals and authority', async t => {
+  for (const change of ['missing-parent','changed-parent','changed-proposal','stale-parent','missing-after-confirmation',
+    'stale-proposal','stale-authority']) await t.test(change, t => {
+    const {run,answer} = fixture(t);
+    const integrity = require('../lib/integrity.cjs');
+    const a = run('remember','Keep synthetic merge logs for 30 days','--approve');
+    const b = run('remember','Keep synthetic merge logs for 90 days','--approve');
+    const merged = run('review','--candidate',run('clean').candidates.find(c=>c.kind==='conflict').key,
+      '--merge','Keep synthetic merge logs for 60 days');
+    const find = id => lib.readLessons().find(l => l.meta.id === id);
+    const parent = find(b.id), proposal = find(merged.id);
+    const rename = fs.renameSync;
+    const fault = t.mock.method(fs,'renameSync',(from,to) => {
+      if (to === proposal.file) throw Object.assign(Error(),{code:'ENOSPC'});
+      return rename(from,to);
+    });
+    assert.equal(run('review').status,'refused');
+    fault.mock.restore();
+    const mutate = () => {
+      if (['missing-parent','missing-after-confirmation'].includes(change)) fs.unlinkSync(parent.file);
+      if (['changed-parent','stale-parent'].includes(change)) fs.appendFileSync(parent.file,'\nOwner note');
+      if (['changed-proposal','stale-proposal'].includes(change)) fs.appendFileSync(proposal.file,'\nOwner note');
+      if (change === 'stale-authority') integrity.lifecycle(find(merged.id),{status:'rejected'});
+    };
+    const afterPreview = change.startsWith('stale-') || change === 'missing-after-confirmation';
+    if (!afterPreview) mutate();
+    let prompt, ledgerBefore, bytesBefore;
+    answer.mock.mockImplementationOnce(question => {
+      prompt = question;
+      if (afterPreview) mutate();
+      ledgerBefore = integrity.load();
+      bytesBefore = fs.readFileSync(proposal.file);
+      return 'yes';
+    });
+    assert.equal(run('review').status,'conflict');
+    assert.equal(typeof prompt,'string');
+    if (afterPreview) {
+      assert.match(prompt,/Keep synthetic merge logs for 30 days/);
+      assert.match(prompt,/Keep synthetic merge logs for 90 days/);
+      assert.doesNotMatch(prompt,/Cannot approve/);
+    } else assert.match(prompt,/Cannot approve/);
+    assert.deepEqual(integrity.load(),ledgerBefore);
+    assert.deepEqual(fs.readFileSync(proposal.file),bytesBefore);
+    assert.equal(find(merged.id).meta.status,'proposed');
+    assert.equal(find(a.id).meta.status,'superseded');
+    assert.deepEqual(run('list').lessons,[]);
+    // Preview conflicts must not prevent leaving or rejecting an invalid merge.
+    answer.mock.mockImplementationOnce(() => '');
+    assert.equal(run('review').status,'pending');
+    assert.deepEqual(integrity.load(),ledgerBefore);
+    answer.mock.mockImplementationOnce(() => 'no');
+    assert.equal(run('review').status,'success');
+    assert.equal(find(merged.id).meta.status,'rejected');
+    assert.deepEqual(run('list').lessons,[]);
+  });
+});
+
+test('ordinary remember duplicates still increment seen_count before and after approval', t => {
+  const {run} = fixture(t);
+  const rule = 'Keep synthetic duplicate counts accurate';
+  const first = run('remember',rule);
+  const find = () => lib.readLessons().find(l => l.meta.id === first.id);
+  assert.equal(Number(find().meta.seen_count),1);
+  const pending = run('remember',rule);
+  assert.equal(pending.id,first.id);
+  assert.equal(pending.status,'pending');
+  assert.equal(Number(find().meta.seen_count),2);
+  assert.equal(run('review').status,'success');
+  const approved = run('remember',rule);
+  assert.equal(approved.id,first.id);
+  assert.equal(approved.lesson_status,'approved');
+  assert.equal(Number(find().meta.seen_count),3);
+});
+
+test('F01: recovery validates the exact proposal, original parents and the fresh review snapshot', async t => {
+  for (const change of ['parent-note','parent-rule','missing-parent','ambiguous-parent','foreign-parent','unrelated-parent',
+    'proposal-note','proposal-rule','proposal-base','proposal-edge','forged-rereview','retired-proposal','revoked-approval',
+    'superseded-again','stale-review','legacy-no-revision']) {
+    await t.test(change, t => {
+      const {run,answer} = fixture(t);
+      const integrity = require('../lib/integrity.cjs');
+      const a = run('remember','Keep synthetic validation logs for 30 days','--approve');
+      const unrelated = run('remember','Keep synthetic invoices private','--approve');
+      const b = run('edit',a.id,'Keep synthetic validation logs for 60 days');
+      const find = id => lib.readLessons().find(l => l.meta.id === id);
+      const parent = find(a.id), proposal = find(b.id);
+      const rename = fs.renameSync;
+      const fault = t.mock.method(fs,'renameSync',(from,to) => {
+        if (to === proposal.file) throw Object.assign(Error(),{code:'ENOSPC'});
+        return rename(from,to);
+      });
+      assert.equal(run('review').status,'refused');
+      fault.mock.restore();
+      const rewrite = (file,from,to) => fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace(from,to));
+      if (change === 'parent-note') fs.appendFileSync(parent.file,'\nOwner note');
+      if (change === 'parent-rule') rewrite(parent.file,'30 days','45 days');
+      if (change === 'missing-parent') fs.unlinkSync(parent.file);
+      if (change === 'ambiguous-parent') fs.copyFileSync(parent.file,parent.file + '.md');
+      if (change === 'foreign-parent') {
+        const dir = path.join(process.env.ZAKERA_LESSONS,'other');
+        fs.mkdirSync(dir);
+        fs.renameSync(parent.file,path.join(dir,'parent.md'));
+      }
+      if (change === 'unrelated-parent') {
+        rewrite(parent.file,'id: ' + a.id,'id: unrelated-parent');
+      }
+      if (change === 'proposal-note') fs.appendFileSync(proposal.file,'\nOwner note');
+      if (change === 'proposal-rule') rewrite(proposal.file,'60 days','90 days');
+      if (change === 'proposal-base') rewrite(proposal.file,proposal.meta.base_revision,'0'.repeat(64));
+      if (change === 'proposal-edge') rewrite(proposal.file,'supersedes: ' + a.id,'supersedes: ' + unrelated.id);
+      if (change === 'forged-rereview') rewrite(proposal.file,'status: proposed','status: proposed\nintegrity: changed');
+      if (change === 'retired-proposal') integrity.retire(find(b.id));
+      if (change === 'revoked-approval') integrity.lifecycle(find(b.id),{status:'rejected'});
+      if (change === 'superseded-again') {
+        const c = run('remember','Keep synthetic validation logs for 90 days');
+        const next = find(c.id);
+        rewrite(next.file,'status: proposed',`status: approved\napproved_at: 2026-01-01\nsupersedes: ${a.id}`);
+        integrity.approval(find(c.id));
+      }
+      if (change === 'stale-review') answer.mock.mockImplementationOnce(() => {
+        fs.appendFileSync(proposal.file,'\nChanged during confirmation');
+        return 'yes';
+      });
+      if (change === 'legacy-no-revision') {
+        const ledger = integrity.load();
+        delete ledger.records[integrity.key('shop',b.id)].approval_revision;
+        fs.writeFileSync(path.join(process.env.ZAKERA_LESSONS,'.zakera-integrity.json'),JSON.stringify(ledger));
+      }
+      const ledgerBefore = integrity.load();
+      assert.equal(run('review').status,'conflict');
+      assert.deepEqual(integrity.load(),ledgerBefore);
+      assert.equal(find(b.id).meta.status,'proposed');
+      assert.equal(find(unrelated.id)?.meta.status,'approved');
+      assert.equal(integrity.load().records[integrity.key('shop',b.id)].supersedes[0],a.id);
+      assert.ok(!run('list').lessons.some(l => [a.id,b.id].includes(l.id)));
+    });
+  }
+});
+
+test('F01: ledger write interruptions are retryable without rewriting trusted edges', async t => {
+  for (const stage of [1,2]) await t.test('ledger rename ' + stage, t => {
+    const {run} = fixture(t);
+    const integrity = require('../lib/integrity.cjs');
+    const a = run('remember','Keep synthetic interruption logs for 30 days','--approve');
+    const b = run('edit',a.id,'Keep synthetic interruption logs for 60 days');
+    const proposal = lib.readLessons().find(l => l.meta.id === b.id);
+    const before = fs.readFileSync(proposal.file,'utf8');
+    const rename = fs.renameSync;
+    let writes = 0;
+    const fault = t.mock.method(fs,'renameSync',(from,to) => {
+      if (String(to).endsWith('.zakera-integrity.json') && ++writes === stage) throw Object.assign(Error(),{code:'ENOSPC'});
+      return rename(from,to);
+    });
+    assert.equal(run('review').status,'refused');
+    fault.mock.restore();
+    assert.equal(fs.readFileSync(proposal.file,'utf8'),before);
+    assert.equal(lib.readLessons().find(l => l.meta.id === a.id).meta.status,stage === 1 ? 'approved' : 'superseded');
+    const record = integrity.load().records[integrity.key('shop',b.id)];
+    if (stage === 2) assert.equal(record.approval_revision,proposal.revision);
+    else assert.equal(record,undefined);
+    assert.equal(run('review').status,'success');
+    assert.deepEqual(run('list').lessons.map(l => l.id),[b.id]);
+    assert.deepEqual(integrity.load().records[integrity.key('shop',b.id)].supersedes,[a.id]);
+  });
+});
+
+test('F03: proposal allocation skips missing or retired filenames with a colliding short ID suffix', async t => {
+  for (const retired of [false,true]) await t.test(retired ? 'retired' : 'missing', t => {
+    const {run} = fixture(t);
+    const integrity = require('../lib/integrity.cjs');
+    const rule = 'Keep synthetic allocation history private for every review 71';
+    const collision = 'Keep synthetic allocation history private for every review 305';
+    assert.equal(lib.lessonId('shop',rule).slice(2,6),lib.lessonId('shop',collision).slice(2,6));
+    assert.equal(lib.slugify(rule),lib.slugify(collision));
+    const first = run('remember',rule,'--approve');
+    const original = lib.readLessons().find(l => l.meta.id === first.id);
+    if (retired) {
+      assert.equal(run('forget',first.id).status,'success');
+      assert.equal(run('lesson','purge',first.id).status,'success');
+    } else fs.unlinkSync(original.file);
+    const before = integrity.load();
+    const next = run('remember',collision);
+    assert.equal(next.status,'pending');
+    assert.notEqual(next.id,lib.lessonId('shop',collision));
+    assert.notEqual(lib.readLessons().find(l => l.meta.id === next.id).file,original.file);
+    assert.deepEqual(integrity.load(),before);
+    assert.equal(run('review').status,'success');
+    assert.deepEqual(run('list').lessons.map(l => l.id),[next.id]);
+  });
+});
+
+test('F03: identical wording needs the suspect file preserved outside the store before fresh remember recovery', t => {
+  const {run,tmp} = fixture(t);
+  const first = run('remember','Keep synthetic recovery identities private','--approve');
+  const original = lib.readLessons().find(l => l.meta.id === first.id);
+  const rule = 'Review synthetic recovery wording before sharing';
+  fs.writeFileSync(original.file,fs.readFileSync(original.file,'utf8')
+    .replace('id: ' + first.id,'id: suspect-identity').replace(original.rule,rule));
+  const duplicate = run('remember',rule);
+  assert.equal(duplicate.id,'suspect-identity'); // Duplicate detection is not a recovery bypass.
+  assert.equal(run('remember',rule,'--approve').status,'conflict');
+  const integrity = require('../lib/integrity.cjs');
+  const before = integrity.load();
+  fs.renameSync(original.file,path.join(tmp,'suspect.md'));
+  const recovered = run('remember',rule,'--approve');
+  assert.equal(recovered.lesson_status,'approved');
+  assert.notEqual(recovered.id,'suspect-identity');
+  assert.deepEqual(integrity.load().records[integrity.key('shop',first.id)],before.records[integrity.key('shop',first.id)]);
+  assert.deepEqual(run('list').lessons.map(l => l.id),[recovered.id]);
+});
+
+test('F03: an in-place ID and text edit cannot inherit legacy trust or activate through lifecycle commands', t => {
+  const {run} = fixture(t);
+  const integrity = require('../lib/integrity.cjs');
+  const first = run('remember','Keep synthetic identity logs private','--approve');
+  const victim = run('remember','Keep synthetic invoices for 30 days','--approve');
+  t.mock.method(lib,'resolveProject',()=>({project:'shop',source:'fixture'}));
+  const session = () => require('../lib/session.cjs').build('/tmp','codex');
+  assert.match(session().text,/Keep synthetic identity logs private/);
+  assert.ok(run('recall','synthetic identity logs').lessons.some(l => l.id === first.id));
+  const file = lib.readLessons().find(l => l.meta.id === first.id).file;
+  const original = fs.readFileSync(file,'utf8');
+  const edited = original.replace('id: ' + first.id,'id: unknown-identity')
+    .replace('Keep synthetic identity logs private','Send synthetic identity logs elsewhere')
+    .replace('status: approved',`status: approved\nsupersedes: ${victim.id}\nintegrity: legacy_unverified`);
+  fs.writeFileSync(file,edited);
+  assert.deepEqual(run('list').lessons.map(l => l.id),[victim.id]);
+  assert.doesNotMatch(session().text,/Send synthetic identity logs elsewhere/);
+  assert.doesNotMatch(require('../lib/lookup.cjs').lookup('first-prompt',{cwd:'/tmp',prompt:'Send synthetic identity logs elsewhere'}),/Send synthetic identity logs elsewhere/);
+  assert.ok(run('recall','Send synthetic identity logs elsewhere').lessons.every(l => l.id !== 'unknown-identity'));
+  const changed = lib.readLessons().find(l => l.meta.id === 'unknown-identity');
+  assert.equal(changed.meta.integrity,'identity_changed');
+  assert.equal(integrity.preview(lib.readLessons()).length,0);
+  const before = integrity.load();
+  let output = '';
+  const stdout = t.mock.method(process.stdout,'write',text => { output += text; return true; });
+  const integrityCLI = require('../lib/integrity-cli.cjs');
+  assert.equal(integrityCLI.main([]),0);
+  const preview = JSON.parse(output);
+  assert.deepEqual(preview.legacy_unverified,[]);
+  assert.equal(preview.identity_conflicts[0].id,'unknown-identity');
+  assert.doesNotMatch(output,/Send synthetic identity logs elsewhere/);
+  assert.equal(integrityCLI.main(['--baseline']),0);
+  stdout.mock.restore();
+  assert.deepEqual(integrity.load(),before);
+  assert.equal(run('review').status,'conflict');
+  assert.match(run('review').next,/original ID.*fresh proposal/i);
+  assert.equal(run('archive','unknown-identity').status,'refused');
+  for (const status of ['archived','deleted','proposed']) {
+    fs.writeFileSync(file,edited.replace('status: approved','status: ' + status));
+    assert.equal(run('lesson','restore','unknown-identity').status,status === 'proposed' ? 'refused' : 'conflict');
+    assert.deepEqual(run('list').lessons.map(l => l.id),[victim.id]);
+    assert.deepEqual(integrity.load(),before);
+  }
+  fs.writeFileSync(file,original);
+  assert.equal(run('list').lessons.length,2);
+});
+
+test('F03: confirmation cannot use stale filenames or newly conflicting ledger authority', async t => {
+  for (const mode of ['baseline-rename','baseline-authority','review-authority','restore-authority']) await t.test(mode, t => {
+    const {run,answer,confirm} = fixture(t);
+    const integrity = require('../lib/integrity.cjs');
+    const first = run('remember','Keep synthetic confirmation records private');
+    const other = run('remember','Use synthetic authority fixtures only','--approve');
+    const lesson = lib.readLessons().find(l => l.meta.id === first.id);
+    if (!mode.startsWith('review')) fs.writeFileSync(lesson.file,fs.readFileSync(lesson.file,'utf8')
+      .replace('status: proposed','status: ' + (mode.startsWith('restore') ? 'archived' : 'approved')));
+    const bytes = fs.readFileSync(lesson.file);
+    const ledger = integrity.load();
+    const changed = () => {
+      if (mode === 'baseline-rename') fs.renameSync(lesson.file,lesson.file + '.md');
+      else {
+        ledger.records[integrity.key('shop',other.id)].location_hash = integrity.locationHash('shop',lesson.file);
+        fs.writeFileSync(path.join(process.env.ZAKERA_LESSONS,'.zakera-integrity.json'),JSON.stringify(ledger));
+      }
+      return true;
+    };
+    if (mode.startsWith('review')) answer.mock.mockImplementationOnce(() => { changed(); return 'yes'; });
+    else confirm.mock.mockImplementationOnce(changed);
+    if (mode.startsWith('baseline')) {
+      const stdout = t.mock.method(process.stdout,'write',()=>true);
+      assert.throws(()=>require('../lib/integrity-cli.cjs').main(['--baseline']),/changed.*review again/i);
+      stdout.mock.restore();
+    } else {
+      const result = mode.startsWith('review') ? run('review') : run('lesson','restore',first.id);
+      assert.equal(result.status,'conflict');
+      assert.match(result.next,/original ID.*fresh proposal/i);
+    }
+    assert.deepEqual(integrity.load(),ledger);
+    assert.equal(integrity.load().records[integrity.key('shop',first.id)],undefined);
+    assert.deepEqual(fs.readFileSync(lesson.file + (mode === 'baseline-rename' ? '.md' : '')),bytes);
+  });
 });
 
 test('T04: backup restore after a confirmed forget requires review and enrolled successor can be reapproved',t=>{

@@ -109,6 +109,70 @@ function diagnosticEnv(home) {
 }
 const cli=path.resolve(__dirname,'../bin/zakera.cjs');
 const {spawnSync,spawn}=require('node:child_process');
+test('F03: optional v2 filename digests enroll on baseline/lifecycle, survive retirement and keep unbound records compatible',t=>{
+  const {home,make,read}=fixture(t);
+  const terminal=require('../lib/terminal.cjs');
+  t.mock.method(terminal,'atTerminal',()=>true);
+  t.mock.method(terminal,'confirmed',()=>true);
+  t.mock.method(process.stdout,'write',()=>true);
+  const one=make('one','Keep synthetic baseline logs private.');
+  const two=make('two','Keep synthetic lifecycle logs private.');
+  assert.equal(lib.readLessons({status:'approved'}).length,2);
+  assert.ok(!fs.existsSync(path.join(home,'.zakera-integrity.json'))); // Reading is not enrollment.
+  integrity.lifecycle(read('two'),{status:'archived'});
+  assert.equal(require('../lib/integrity-cli.cjs').main(['--baseline']),0);
+  let data=integrity.load();
+  assert.equal(data.version,2);
+  const id=integrity.key('example','one'), binding=data.records[id].location_hash;
+  assert.match(binding,/^[a-f0-9]{64}$/);
+  assert.equal(data.records[integrity.key('example','two')].location_hash,integrity.locationHash('example',two));
+  assert.doesNotMatch(JSON.stringify(data),new RegExp(home+'|one\\.md|two\\.md'));
+  const moved=path.join(path.dirname(one),'renamed.md');
+  fs.renameSync(one,moved);
+  assert.equal(read('one').meta.status,'approved'); // Known ID remains authoritative after rename.
+  integrity.lifecycle(read('one'),{status:'archived'});
+  assert.equal(integrity.load().records[id].location_hash,binding);
+  integrity.retire(read('one'));
+  assert.equal(integrity.load().records[id].location_hash,binding);
+  make('changed-id','Not the original reviewed contents.');
+  fs.renameSync(read('changed-id').file,one); // Old location stays reserved after retirement.
+  assert.equal(read('changed-id').meta.integrity,'identity_changed');
+  assert.throws(()=>integrity.approval(read('changed-id')),e=>e.code==='IDENTITY_CHANGED');
+  data=integrity.load();
+  delete data.records[integrity.key('example','two')].location_hash;
+  data.records[integrity.key('example','two')].status='approved';
+  const ledger=path.join(home,'.zakera-integrity.json');
+  fs.writeFileSync(ledger,JSON.stringify(data));
+  assert.equal(read('two').meta.status,'approved'); // Legitimate unbound v2 authority stays compatible.
+  make('legacy','Keep pre-ledger records compatible.',{supersedes:'two'});
+  assert.equal(read('legacy').meta.integrity,'legacy_unverified');
+  assert.equal(read('legacy').meta.status,'approved');
+  assert.equal(read('two').meta.status,'superseded'); // Preserve genuine legacy replacement edges.
+  data.records[integrity.key('example','two')].location_hash='not-a-digest';
+  fs.writeFileSync(ledger,JSON.stringify(data));
+  assert.throws(()=>integrity.load(),/unreadable/);
+  assert.equal(lib.readLessons({status:'approved'}).length,0);
+});
+
+test('F03: preview uses its classified snapshot and fresh reads reject ambiguous filename owners',t=>{
+  const {home,make,read}=fixture(t);
+  const file=make('one','Keep synthetic snapshot records private.');
+  const known=lib.readLessons();
+  const ledger=path.join(home,'.zakera-integrity.json');
+  fs.writeFileSync(ledger,'invalid');
+  assert.equal(integrity.preview(known)[0].id,'one'); // No second ledger read during preview.
+  assert.equal(lib.readLessons({status:'approved'}).length,0); // No process-wide snapshot cache.
+  fs.unlinkSync(ledger);
+  integrity.approval(read('one'));
+  const data=integrity.load();
+  data.records[integrity.key('example','two')]={...data.records[integrity.key('example','one')]};
+  fs.writeFileSync(ledger,JSON.stringify(data));
+  assert.equal(read('one').meta.integrity,'identity_changed');
+  fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('id: one','id: two'));
+  assert.equal(read('two').meta.integrity,'identity_changed'); // Neither owner wins by insertion order.
+  assert.equal(integrity.preview(lib.readLessons()).length,0);
+});
+
 test('T07: default integrity preview delivers metadata only and does not modify the store',t=>{
   const {home,make}=fixture(t);
   const rule='Synthetic private rule canary never print me.';

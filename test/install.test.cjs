@@ -20,6 +20,45 @@ function fixture(t) {
   return { home, bin, data, env, run, cli, install: () => run('install.sh', '--yes', '--no-connect', '--no-engine') };
 }
 
+test('build identity survives installation and never comes from the caller repository', t => {
+  const f = fixture(t);
+  const repo = path.join(__dirname, '..');
+  const run = (root, env = f.env) => spawnSync(process.execPath, [path.join(root, 'bin/zakera.cjs'), 'version', '--build'],
+    { cwd: f.home, env, encoding: 'utf8' });
+  const source = run(repo);
+  assert.equal(source.status, 0, source.stderr);
+  const expected = JSON.parse(source.stdout);
+  assert.equal(expected.version, require('../package.json').version);
+  assert.match(expected.commit, /^(?:[0-9a-f]{40,64}|unknown)$/);
+  if (fs.existsSync(path.join(repo, '.git'))) {
+    assert.deepEqual(JSON.parse(run(repo, { ...f.env, PATH: f.bin }).stdout),
+      { version: expected.version, commit: 'unknown', dirty: 'unknown' });
+  }
+  assert.equal(f.install().status, 0);
+  assert.deepEqual(JSON.parse(f.cli(['version', '--build']).stdout), expected);
+  assert.equal(f.cli(['version']).stdout, expected.version + '\n');
+
+  const copy = path.join(f.home, 'copy');
+  fs.mkdirSync(path.join(copy, 'bin'), { recursive: true });
+  fs.mkdirSync(path.join(copy, 'lib'));
+  for (const name of ['bin/zakera.cjs', 'lib/build.cjs', 'package.json']) {
+    fs.copyFileSync(path.join(repo, name), path.join(copy, name));
+  }
+  fs.writeFileSync(path.join(copy, 'lib/build-commit.txt'), '$Format:%H$\n');
+  const caller = spawnSync('git', ['init', '-q', f.home], { env: f.env, encoding: 'utf8' });
+  assert.equal(caller.status, 0, caller.stderr);
+  const unknown = { version: expected.version, commit: 'unknown', dirty: 'unknown' };
+  assert.deepEqual(JSON.parse(run(copy, { ...f.env, GIT_DIR: path.join(repo, '.git') }).stdout), unknown);
+  const sha = 'a'.repeat(40);
+  fs.writeFileSync(path.join(copy, 'lib/build-commit.txt'), sha + '\n');
+  assert.deepEqual(JSON.parse(run(copy, { ...f.env, PATH: f.bin }).stdout), { ...unknown, commit: sha });
+  fs.writeFileSync(path.join(copy, 'lib/build-info.json'), JSON.stringify({ version: 'wrong', commit: 'b'.repeat(40), dirty: 'clean' }));
+  assert.deepEqual(JSON.parse(run(copy).stdout), { ...unknown, commit: sha });
+  fs.writeFileSync(path.join(copy, 'lib/build-info.json'), '{');
+  fs.unlinkSync(path.join(copy, 'lib/build-commit.txt'));
+  assert.deepEqual(JSON.parse(run(copy).stdout), unknown);
+});
+
 test('optional skills survive upgrades safely and uninstall preserves edits and personal files', t => {
   const f = fixture(t);
   const ok = result => assert.equal(result.status,0,result.stdout + result.stderr);
@@ -326,9 +365,14 @@ test('workflow release payload runs outside the checkout and preserves user data
   ok(spawnSync('tar',['-cf',archive,...files],{cwd:repo,env:f.env,encoding:'utf8'}));
   ok(spawnSync('tar',['-xf',archive,'-C',release],{env:f.env,encoding:'utf8'}));
   const node = (root,args) => spawnSync(process.execPath,[path.join(root,'bin/zakera.cjs'),...args],{cwd:f.home,env:f.env,encoding:'utf8',timeout:15000});
+  const archiveCommit = 'c'.repeat(40);
+  fs.writeFileSync(path.join(release,'lib/build-commit.txt'),archiveCommit + '\n');
   ok(spawnSync(process.execPath,[path.join(release,'lib/install-paths.cjs'),'package-docs'],{env:f.env,encoding:'utf8'}));
   const install = () => spawnSync('/bin/sh',[path.join(release,'install.sh'),'--yes','--no-engine','--no-connect'],{cwd:f.home,env:f.env,encoding:'utf8',timeout:15000});
   ok(install());
+  for (const root of [release,path.join(f.data,'app')]) {
+    assert.deepEqual(JSON.parse(node(root,['version','--build']).stdout), {version:require('../package.json').version,commit:archiveCommit,dirty:'unknown'});
+  }
   const external = path.join(f.home,'external/lesson.md');
   const keep = [path.join(f.data,'lessons/global/keep.md'),external,path.join(f.data,'backups/keep'),path.join(f.data,'state/review/keep'),path.join(f.data,'bin/personal')];
   for (const file of keep) {
