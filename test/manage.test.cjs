@@ -808,6 +808,19 @@ test('F01: a failed replacement publication stays suppressed until an explicit f
     answer.mock.mockImplementationOnce(() => '');
     assert.equal(run('review').status,'pending');
     assert.deepEqual(run('list').lessons,[]);
+    const original = find(a.id);
+    const originalBytes = fs.readFileSync(original.file);
+    fs.unlinkSync(original.file);
+    let incompletePrompt;
+    answer.mock.mockImplementationOnce(question => {
+      incompletePrompt = question;
+      fs.writeFileSync(original.file, originalBytes);
+      return 'yes';
+    });
+    assert.equal(run('review').status,'conflict');
+    assert.doesNotMatch(incompletePrompt,/Keep synthetic recovery logs for 30 days/);
+    assert.deepEqual(integrity.load(),ledger);
+    assert.deepEqual(fs.readFileSync(file),before);
     let retryPrompt;
     answer.mock.mockImplementationOnce(question => {
       retryPrompt = question;
