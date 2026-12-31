@@ -772,44 +772,128 @@ test('R04 Arabic portable export excludes evidence, secrets and lifecycle author
   assert.equal(manage.execute(['list','--project',project]).lessons.length,1);
 });
 
-test('F01: a failed replacement publication stays suppressed until an explicit fresh review retries it', t => {
-  const {run,answer} = fixture(t);
-  const integrity = require('../lib/integrity.cjs');
-  const a = run('remember','Keep synthetic recovery logs for 30 days','--approve');
-  const b = run('edit',a.id,'Keep synthetic recovery logs for 60 days');
-  const find = id => lib.readLessons().find(l => l.meta.id === id);
-  const file = find(b.id).file;
-  const before = fs.readFileSync(file);
-  const rename = fs.renameSync;
-  const fault = t.mock.method(fs,'renameSync',(from,to) => {
-    if (to === file) throw Object.assign(Error('private disk detail'),{code:'ENOSPC'});
-    return rename(from,to);
+test('F01: a failed replacement publication stays suppressed until an explicit fresh review retries it', async t => {
+  for (const merging of [false,true]) await t.test(merging ? 'merge' : 'replacement', t => {
+    const {run,answer} = fixture(t);
+    const integrity = require('../lib/integrity.cjs');
+    const a = run('remember','Keep synthetic recovery logs for 30 days','--approve');
+    const other = merging && run('remember','Keep synthetic recovery logs for 90 days','--approve');
+    const b = merging
+      ? run('review','--candidate',run('clean').candidates.find(c=>c.kind==='conflict').key,'--merge','Keep synthetic recovery logs for 60 days')
+      : run('edit',a.id,'Keep synthetic recovery logs for 60 days');
+    const find = id => lib.readLessons().find(l => l.meta.id === id);
+    const file = find(b.id).file;
+    const before = fs.readFileSync(file);
+    const rename = fs.renameSync;
+    const fault = t.mock.method(fs,'renameSync',(from,to) => {
+      if (to === file) throw Object.assign(Error('private disk detail'),{code:'ENOSPC'});
+      return rename(from,to);
+    });
+    assert.equal(run('review').status,'refused');
+    fault.mock.restore();
+    assert.deepEqual(fs.readFileSync(file),before);
+    assert.equal(find(a.id).meta.status,'superseded');
+    assert.equal(find(a.id).meta.superseded_by,b.id);
+    assert.equal(find(b.id).meta.status,'proposed');
+    const ledger = integrity.load();
+    assert.equal(ledger.records[integrity.key('shop',b.id)].approval_revision,find(b.id).revision);
+    const duplicate = run('remember','Keep synthetic recovery logs for 60 days');
+    assert.equal(duplicate.status,'pending');
+    assert.equal(duplicate.id,b.id);
+    assert.deepEqual(fs.readFileSync(file),before);
+    assert.deepEqual(integrity.load(),ledger);
+    assert.deepEqual(run('list').lessons,[]);
+    assert.deepEqual(run('recall','synthetic recovery logs').lessons,[]);
+    assert.equal(run('review','--json').lessons[0].id,b.id);
+    answer.mock.mockImplementationOnce(() => '');
+    assert.equal(run('review').status,'pending');
+    assert.deepEqual(run('list').lessons,[]);
+    let retryPrompt;
+    answer.mock.mockImplementationOnce(question => {
+      retryPrompt = question;
+      return 'yes';
+    });
+    const retried = run('review');
+    if (merging) {
+      assert.match(retryPrompt,/Keep synthetic recovery logs for 30 days/);
+      assert.match(retryPrompt,/Keep synthetic recovery logs for 90 days/);
+      assert.match(retryPrompt,/Active rules affected: 2/);
+      assert.doesNotMatch(retryPrompt,/Cannot approve/);
+    }
+    assert.equal(retried.status,'success');
+    assert.equal(find(b.id).meta.status,'approved');
+    assert.equal(find(a.id).meta.status,'superseded');
+    if (merging) assert.equal(find(other.id).meta.status,'superseded');
+    assert.deepEqual(run('list').lessons.map(l => l.id),[b.id]);
+    assert.deepEqual(run('recall','synthetic recovery logs').lessons.map(l => l.id),[b.id]);
+    assert.ok(fs.readdirSync(path.dirname(file)).every(name => name.endsWith('.md')));
+    if (merging) {
+      // An enrolled merge edited after publication still supports ordinary rereview.
+      fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('60 days','45 days'));
+      answer.mock.mockImplementationOnce(question => { retryPrompt = question; return 'yes'; });
+      assert.equal(run('review').status,'success');
+      assert.match(retryPrompt,/Keep synthetic recovery logs for 30 days/);
+      assert.match(retryPrompt,/Keep synthetic recovery logs for 90 days/);
+      assert.doesNotMatch(retryPrompt,/Cannot approve/);
+    }
   });
-  assert.equal(run('review').status,'refused');
-  fault.mock.restore();
-  assert.deepEqual(fs.readFileSync(file),before);
-  assert.equal(find(a.id).meta.status,'superseded');
-  assert.equal(find(a.id).meta.superseded_by,b.id);
-  assert.equal(find(b.id).meta.status,'proposed');
-  const ledger = integrity.load();
-  assert.equal(ledger.records[integrity.key('shop',b.id)].approval_revision,find(b.id).revision);
-  const duplicate = run('remember','Keep synthetic recovery logs for 60 days');
-  assert.equal(duplicate.status,'pending');
-  assert.equal(duplicate.id,b.id);
-  assert.deepEqual(fs.readFileSync(file),before);
-  assert.deepEqual(integrity.load(),ledger);
-  assert.deepEqual(run('list').lessons,[]);
-  assert.deepEqual(run('recall','synthetic recovery logs').lessons,[]);
-  assert.equal(run('review','--json').lessons[0].id,b.id);
-  answer.mock.mockImplementationOnce(() => '');
-  assert.equal(run('review').status,'pending');
-  assert.deepEqual(run('list').lessons,[]);
-  assert.equal(run('review').status,'success');
-  assert.equal(find(b.id).meta.status,'approved');
-  assert.equal(find(a.id).meta.status,'superseded');
-  assert.deepEqual(run('list').lessons.map(l => l.id),[b.id]);
-  assert.deepEqual(run('recall','synthetic recovery logs').lessons.map(l => l.id),[b.id]);
-  assert.ok(fs.readdirSync(path.dirname(file)).every(name => name.endsWith('.md')));
+});
+
+test('F01: interrupted merge preview fails closed and confirmation revalidates originals and authority', async t => {
+  for (const change of ['missing-parent','changed-parent','changed-proposal','stale-parent','missing-after-confirmation',
+    'stale-proposal','stale-authority']) await t.test(change, t => {
+    const {run,answer} = fixture(t);
+    const integrity = require('../lib/integrity.cjs');
+    const a = run('remember','Keep synthetic merge logs for 30 days','--approve');
+    const b = run('remember','Keep synthetic merge logs for 90 days','--approve');
+    const merged = run('review','--candidate',run('clean').candidates.find(c=>c.kind==='conflict').key,
+      '--merge','Keep synthetic merge logs for 60 days');
+    const find = id => lib.readLessons().find(l => l.meta.id === id);
+    const parent = find(b.id), proposal = find(merged.id);
+    const rename = fs.renameSync;
+    const fault = t.mock.method(fs,'renameSync',(from,to) => {
+      if (to === proposal.file) throw Object.assign(Error(),{code:'ENOSPC'});
+      return rename(from,to);
+    });
+    assert.equal(run('review').status,'refused');
+    fault.mock.restore();
+    const mutate = () => {
+      if (['missing-parent','missing-after-confirmation'].includes(change)) fs.unlinkSync(parent.file);
+      if (['changed-parent','stale-parent'].includes(change)) fs.appendFileSync(parent.file,'\nOwner note');
+      if (['changed-proposal','stale-proposal'].includes(change)) fs.appendFileSync(proposal.file,'\nOwner note');
+      if (change === 'stale-authority') integrity.lifecycle(find(merged.id),{status:'rejected'});
+    };
+    const afterPreview = change.startsWith('stale-') || change === 'missing-after-confirmation';
+    if (!afterPreview) mutate();
+    let prompt, ledgerBefore, bytesBefore;
+    answer.mock.mockImplementationOnce(question => {
+      prompt = question;
+      if (afterPreview) mutate();
+      ledgerBefore = integrity.load();
+      bytesBefore = fs.readFileSync(proposal.file);
+      return 'yes';
+    });
+    assert.equal(run('review').status,'conflict');
+    assert.equal(typeof prompt,'string');
+    if (afterPreview) {
+      assert.match(prompt,/Keep synthetic merge logs for 30 days/);
+      assert.match(prompt,/Keep synthetic merge logs for 90 days/);
+      assert.doesNotMatch(prompt,/Cannot approve/);
+    } else assert.match(prompt,/Cannot approve/);
+    assert.deepEqual(integrity.load(),ledgerBefore);
+    assert.deepEqual(fs.readFileSync(proposal.file),bytesBefore);
+    assert.equal(find(merged.id).meta.status,'proposed');
+    assert.equal(find(a.id).meta.status,'superseded');
+    assert.deepEqual(run('list').lessons,[]);
+    // Preview conflicts must not prevent leaving or rejecting an invalid merge.
+    answer.mock.mockImplementationOnce(() => '');
+    assert.equal(run('review').status,'pending');
+    assert.deepEqual(integrity.load(),ledgerBefore);
+    answer.mock.mockImplementationOnce(() => 'no');
+    assert.equal(run('review').status,'success');
+    assert.equal(find(merged.id).meta.status,'rejected');
+    assert.deepEqual(run('list').lessons,[]);
+  });
 });
 
 test('ordinary remember duplicates still increment seen_count before and after approval', t => {
